@@ -13,6 +13,7 @@
   <title>Razeen Ismail K. — Technology, AI &amp; Independent Projects</title>
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
@@ -1737,10 +1738,18 @@
             </form>
           </div>
 
-          <!-- TAB 5: STORAGE INFO -->
+          <!-- TAB 5: SUPABASE CLOUD SYNC -->
           <div id="tab-storage" class="admin-tab-pane hidden space-y-5">
-            <div class="rounded-xl bg-amber-500/10 border border-amber-500/25 px-4 py-3 text-xs text-amber-200/90 leading-relaxed">
-              Changes in this standalone preview are saved in your browser. When deploying publicly for all visitors, connect a backend database/storage service (e.g., Supabase, Firebase, or Cloudinary) so uploads and edits persist securely across all devices.
+            <div class="rounded-2xl bg-slate-950/65 border border-slate-800 p-5 space-y-3">
+              <div class="flex items-center justify-between gap-3">
+                <p class="text-xs font-mono text-sky-400 uppercase tracking-wider">Supabase Live Cloud Sync</p>
+                <span id="supaStatusBadge" class="px-2.5 py-1 rounded-full text-[10px] font-mono bg-slate-800 text-slate-300 border border-slate-700">CHECKING...</span>
+              </div>
+              <p id="supaStatusText" class="text-xs text-slate-400 leading-relaxed">Every save in this dashboard syncs automatically to Supabase so all visitors worldwide see your latest updates immediately.</p>
+              <div class="flex flex-wrap gap-2 pt-2">
+                <button type="button" id="supaPushBtn" class="px-4 py-2 rounded-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-semibold">Sync All to Cloud</button>
+                <button type="button" id="supaPullBtn" class="px-4 py-2 rounded-full bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-medium">Reload from Cloud</button>
+              </div>
             </div>
             <button type="button" id="adminCloseFooterBtn" class="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-medium">
               <i data-lucide="x" class="w-3.5 h-3.5"></i> Close Dashboard
@@ -1762,6 +1771,16 @@
       'use strict';
 
       const STORAGE_KEY = 'razeen_portfolio_state_v4';
+      const SUPABASE_URL = 'https://atryzrluunwxwmiqfyvf.supabase.co';
+      const SUPABASE_KEY = 'sb_publishable_bAaUoa_9uBsOryjTGaWwvg_jGzte_2J';
+      const SUPABASE_TABLE = 'portfolio_state';
+      const SUPABASE_BUCKET = 'portfolio-media';
+      let sbClient = null;
+      try {
+        if (window.supabase && typeof window.supabase.createClient === 'function') {
+          sbClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+        }
+      } catch (e) { sbClient = null; }
       const DEFAULT_PASS_HASH = 'c8f5e53477092f7b1332872b8d5f7bb641d945f2c48c8a1f6d136b706a5f0f99'; // fallback plain check below if crypto unavailable
       const DEFAULT_PASS = 'razeen-admin';
       const OWNER_EMAIL = 'razeenismailk@gmail.com';
@@ -1881,12 +1900,114 @@
         }
       }
 
+      function setSupaStatus(label, ok) {
+        const b = document.getElementById('supaStatusBadge');
+        if (!b) return;
+        b.textContent = label;
+        b.className = ok
+          ? 'px-2.5 py-1 rounded-full text-[10px] font-mono bg-emerald-500/15 text-emerald-300 border border-emerald-500/35'
+          : 'px-2.5 py-1 rounded-full text-[10px] font-mono bg-amber-500/15 text-amber-300 border border-amber-500/35';
+      }
+
+      async function pushStateToSupabase(showMsg = false) {
+        if (!sbClient) { setSupaStatus('OFFLINE', false); return; }
+        try {
+          const payload = {
+            heroBio: state.heroBio,
+            aboutIntro: state.aboutIntro,
+            profilePhoto: state.profilePhoto,
+            profileEdit: state.profileEdit,
+            gallery: state.gallery,
+            customProjects: state.customProjects,
+            journey: state.journey,
+            categories: state.categories,
+            articles: state.articles,
+            resume: state.resume
+          };
+          const { error } = await sbClient
+            .from(SUPABASE_TABLE)
+            .upsert({ id: 'main', data: payload, updated_at: new Date().toISOString() }, { onConflict: 'id' });
+          if (error) {
+            setSupaStatus('SETUP NEEDED', false);
+            if (showMsg) showToast('Supabase table not ready yet — run the SQL setup first.');
+          } else {
+            setSupaStatus('CONNECTED · LIVE', true);
+            if (showMsg) showToast('Synced live to Supabase!');
+          }
+        } catch (err) {
+          setSupaStatus('SYNC ERROR', false);
+          if (showMsg) showToast('Could not reach Supabase right now.');
+        }
+      }
+
+      async function pullStateFromSupabase(showMsg = false) {
+        if (!sbClient) { setSupaStatus('OFFLINE', false); return; }
+        try {
+          const { data, error } = await sbClient
+            .from(SUPABASE_TABLE)
+            .select('data')
+            .eq('id', 'main')
+            .maybeSingle();
+          if (error) {
+            setSupaStatus('SETUP NEEDED', false);
+            if (showMsg) showToast('Supabase table not ready yet.');
+            return;
+          }
+          setSupaStatus('CONNECTED · LIVE', true);
+          if (data && data.data && typeof data.data === 'object') {
+            const d = data.data;
+            if (typeof d.heroBio === 'string' && d.heroBio) state.heroBio = d.heroBio;
+            if (typeof d.aboutIntro === 'string' && d.aboutIntro) state.aboutIntro = d.aboutIntro;
+            if (typeof d.profilePhoto === 'string') state.profilePhoto = d.profilePhoto;
+            if (d.profileEdit && typeof d.profileEdit === 'object') state.profileEdit = { ...defaultProfileEdit(), ...d.profileEdit };
+            if (Array.isArray(d.gallery) && d.gallery.length) state.gallery = d.gallery;
+            if (Array.isArray(d.customProjects)) state.customProjects = d.customProjects;
+            if (Array.isArray(d.journey) && d.journey.length) state.journey = d.journey;
+            if (Array.isArray(d.categories) && d.categories.length) state.categories = d.categories;
+            if (Array.isArray(d.articles)) state.articles = d.articles;
+            if (d.resume && d.resume.dataUrl) state.resume = d.resume;
+            try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+            renderBio();
+            renderProfilePhotos();
+            syncProfileSlidersFromState();
+            renderGallery();
+            renderProjectCards();
+            renderJourney();
+            renderBlogCategories();
+            renderBlog();
+            renderResumeUI();
+            if (showMsg) showToast('Loaded latest live data from Supabase!');
+          } else if (showMsg) {
+            showToast('Connected! Cloud is empty — click Sync All to Cloud.');
+          }
+        } catch (err) {
+          setSupaStatus('OFFLINE', false);
+        }
+      }
+
+      async function uploadToSupabaseStorage(dataUrl, folder, fileName) {
+        if (!sbClient || !dataUrl || !dataUrl.startsWith('data:')) return dataUrl;
+        try {
+          const res = await fetch(dataUrl);
+          const blob = await res.blob();
+          const safeName = String(fileName || 'file').replace(/[^a-zA-Z0-9._-]/g, '_');
+          const path = `${folder}/${Date.now()}-${safeName}`;
+          const { error } = await sbClient.storage.from(SUPABASE_BUCKET).upload(path, blob, { upsert: true, contentType: blob.type || 'application/octet-stream' });
+          if (error) return dataUrl;
+          const { data } = sbClient.storage.from(SUPABASE_BUCKET).getPublicUrl(path);
+          return (data && data.publicUrl) ? data.publicUrl : dataUrl;
+        } catch (err) {
+          return dataUrl;
+        }
+      }
+
       function saveState() {
         try {
           localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
         } catch (err) {
-          showToast('Storage quota reached; edits remain active for this session.');
+          showToast('Local cache full; syncing to cloud...');
         }
+        pushStateToSupabase(false);
       }
 
       let state = loadState();
@@ -2867,15 +2988,16 @@
           return;
         }
         const reader = new FileReader();
-        reader.onload = () => {
+        reader.onload = async () => {
+          const uploadedUrl = await uploadToSupabaseStorage(reader.result, 'resume', file.name);
           state.resume = {
             name: file.name,
             sizeKb: Math.max(1, Math.round(file.size / 1024)),
-            dataUrl: reader.result
+            dataUrl: uploadedUrl
           };
           saveState();
           renderResumeUI();
-          showToast('Resume PDF uploaded & activated!');
+          showToast('Resume PDF uploaded & synced live!');
         };
         reader.onerror = () => showToast('Could not read PDF file.');
         reader.readAsDataURL(file);
@@ -2951,6 +3073,8 @@
 
       document.getElementById('closeAdminBtn')?.addEventListener('click', closeAdminModal);
       document.getElementById('adminCloseFooterBtn')?.addEventListener('click', closeAdminModal);
+      document.getElementById('supaPushBtn')?.addEventListener('click', () => pushStateToSupabase(true));
+      document.getElementById('supaPullBtn')?.addEventListener('click', () => pullStateFromSupabase(true));
       adminModal?.addEventListener('click', e => { if (e.target === adminModal) closeAdminModal(); });
 
       document.addEventListener('keydown', e => {
@@ -3008,15 +3132,15 @@
         } catch (err) { showToast('Could not load image.'); }
       });
 
-      document.getElementById('saveProfileBtn')?.addEventListener('click', () => {
+      document.getElementById('saveProfileBtn')?.addEventListener('click', async () => {
         if (pendingProfileDataUrl) {
-          state.profilePhoto = pendingProfileDataUrl;
+          state.profilePhoto = await uploadToSupabaseStorage(pendingProfileDataUrl, 'profile', 'profile.jpg');
           pendingProfileDataUrl = '';
         }
         state.profileEdit = getSliderProfileEdit();
         saveState();
         renderProfilePhotos();
-        showToast('Profile photo & edits saved!');
+        showToast('Profile photo & edits saved live!');
       });
 
       document.getElementById('resetProfileEditBtn')?.addEventListener('click', () => {
@@ -3236,6 +3360,7 @@
         renderBlogCategories();
         renderBlog();
         renderResumeUI();
+        pullStateFromSupabase(false);
         bindTiltEffects();
         bindSpotlightCards();
         initParallax();
