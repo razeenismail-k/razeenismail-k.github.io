@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://razeenismail-k.github.io/sitemap.xml
