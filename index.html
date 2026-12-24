@@ -1750,6 +1750,13 @@
                 <button type="button" id="supaPushBtn" class="px-4 py-2 rounded-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-semibold">Sync All to Cloud</button>
                 <button type="button" id="supaPullBtn" class="px-4 py-2 rounded-full bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-medium">Reload from Cloud</button>
               </div>
+              <div id="supaDiagBox" class="hidden mt-3 rounded-xl bg-slate-900/90 border border-slate-800 p-3.5 font-mono text-[11px] space-y-1.5 text-slate-300">
+                <div class="flex items-center justify-between gap-2">
+                  <span id="supaDiagTitle" class="font-semibold text-sky-300">DIAGNOSTIC</span>
+                  <span id="supaDiagTime" class="text-[10px] text-slate-500"></span>
+                </div>
+                <pre id="supaDiagDetails" class="whitespace-pre-wrap break-words text-[10.5px] leading-relaxed text-slate-300"></pre>
+              </div>
             </div>
             <button type="button" id="adminCloseFooterBtn" class="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-medium">
               <i data-lucide="x" class="w-3.5 h-3.5"></i> Close Dashboard
@@ -1906,11 +1913,98 @@
         b.textContent = label;
         b.className = ok
           ? 'px-2.5 py-1 rounded-full text-[10px] font-mono bg-emerald-500/15 text-emerald-300 border border-emerald-500/35'
-          : 'px-2.5 py-1 rounded-full text-[10px] font-mono bg-amber-500/15 text-amber-300 border border-amber-500/35';
+          : 'px-2.5 py-1 rounded-full text-[10px] font-mono bg-rose-500/15 text-rose-300 border border-rose-500/35';
+      }
+
+      function classifySupaError(error, httpStatus, op) {
+        if (op === 'uploadToSupabaseStorage') return 'STORAGE UPLOAD ERROR';
+        const code = String((error && error.code) || '');
+        const msg = String((error && error.message) || '').toLowerCase();
+        if (code === '42501' || httpStatus === 401 || httpStatus === 403 || msg.includes('row-level security') || msg.includes('permission denied')) {
+          return 'DATABASE PERMISSION ERROR';
+        }
+        if (code === '23505' || msg.includes('duplicate key') || msg.includes('unique constraint')) {
+          return 'UNIQUE CONSTRAINT ERROR';
+        }
+        if (httpStatus === 413 || msg.includes('payload too large') || msg.includes('value too long')) {
+          return 'PAYLOAD SIZE ERROR';
+        }
+        return 'SYNC FAILED';
+      }
+
+      function inspectPayloadMeta(payload) {
+        let base64Count = 0;
+        let base64Bytes = 0;
+        const fields = [];
+        const checkVal = (val, label) => {
+          if (typeof val === 'string' && val.startsWith('data:')) {
+            base64Count++;
+            base64Bytes += val.length;
+            fields.push(`${label} (~${Math.round(val.length / 1024)} KB base64)`);
+          }
+        };
+        checkVal(payload.profilePhoto, 'profilePhoto');
+        if (Array.isArray(payload.gallery)) {
+          payload.gallery.forEach((g, i) => checkVal(g && g.src, `gallery[${i}].src`));
+        }
+        if (Array.isArray(payload.articles)) {
+          payload.articles.forEach((a, i) => checkVal(a && a.cover, `articles[${i}].cover`));
+        }
+        if (payload.resume && payload.resume.dataUrl) {
+          checkVal(payload.resume.dataUrl, 'resume.dataUrl');
+        }
+        let approxJsonKb = 0;
+        try { approxJsonKb = Math.round(JSON.stringify(payload).length / 1024); } catch (e) {}
+        return { approxJsonKb, base64Count, base64Kb: Math.round(base64Bytes / 1024), base64Fields: fields };
+      }
+
+      function recordSupaDiagnostic(info) {
+        const safe = {
+          operation: info.operation || 'unknown',
+          statusLabel: info.statusLabel || 'UNKNOWN',
+          httpStatus: info.httpStatus ?? null,
+          code: info.code ?? null,
+          message: info.message ?? null,
+          details: info.details ?? null,
+          hint: info.hint ?? null,
+          extra: info.extra ?? null,
+          timestamp: new Date().toLocaleTimeString()
+        };
+        if (info.isError) {
+          console.error('[Supabase Diagnostic]', safe);
+        } else if (info.isWarning) {
+          console.warn('[Supabase Diagnostic]', safe);
+        } else {
+          console.info('[Supabase Diagnostic]', safe);
+        }
+        // Admin-only UI panel (inside hidden #tab-storage; never shown to public visitors)
+        const box = document.getElementById('supaDiagBox');
+        const titleEl = document.getElementById('supaDiagTitle');
+        const timeEl = document.getElementById('supaDiagTime');
+        const detEl = document.getElementById('supaDiagDetails');
+        if (!box || !titleEl || !detEl) return;
+        box.classList.remove('hidden');
+        titleEl.textContent = safe.statusLabel;
+        titleEl.className = info.isError
+          ? 'font-semibold text-rose-300'
+          : (info.isWarning ? 'font-semibold text-amber-300' : 'font-semibold text-emerald-300');
+        if (timeEl) timeEl.textContent = safe.timestamp;
+        const lines = [`operation: ${safe.operation}`];
+        if (safe.httpStatus !== null) lines.push(`httpStatus: ${safe.httpStatus}`);
+        if (safe.code !== null) lines.push(`error.code: ${safe.code}`);
+        if (safe.message !== null) lines.push(`error.message: ${safe.message}`);
+        if (safe.details !== null) lines.push(`error.details: ${safe.details}`);
+        if (safe.hint !== null) lines.push(`error.hint: ${safe.hint}`);
+        if (safe.extra !== null) lines.push(safe.extra);
+        detEl.textContent = lines.join('\n');
       }
 
       async function pushStateToSupabase(showMsg = false) {
-        if (!sbClient) { setSupaStatus('OFFLINE', false); return; }
+        if (!sbClient) {
+          setSupaStatus('OFFLINE', false);
+          recordSupaDiagnostic({ operation: 'pushStateToSupabase', statusLabel: 'SYNC FAILED', message: 'Supabase client not initialized.', isError: true });
+          return;
+        }
         try {
           const payload = {
             heroBio: state.heroBio,
@@ -1924,36 +2018,98 @@
             articles: state.articles,
             resume: state.resume
           };
-          const { error } = await sbClient
+          const meta = inspectPayloadMeta(payload);
+          const extraMeta = `payloadSize: ~${meta.approxJsonKb} KB | base64Fields: ${meta.base64Count}` + (meta.base64Count ? ` (~${meta.base64Kb} KB: ${meta.base64Fields.join(', ')})` : '');
+          if (meta.base64Count > 0) {
+            console.warn('[Supabase Diagnostic] Large inline Base64 fields detected in push payload:', { approxJsonKb: meta.approxJsonKb, base64Count: meta.base64Count, base64Fields: meta.base64Fields });
+          }
+          const resp = await sbClient
             .from(SUPABASE_TABLE)
             .upsert({ id: 'main', data: payload, updated_at: new Date().toISOString() }, { onConflict: 'id' });
+          const error = resp && resp.error;
+          const httpStatus = resp ? resp.status : null;
           if (error) {
-            setSupaStatus('SETUP NEEDED', false);
-            if (showMsg) showToast('Supabase table not ready yet — run the SQL setup first.');
+            const label = classifySupaError(error, httpStatus, 'pushStateToSupabase');
+            setSupaStatus(label, false);
+            recordSupaDiagnostic({
+              operation: 'pushStateToSupabase',
+              statusLabel: label,
+              httpStatus,
+              code: error.code ?? null,
+              message: error.message ?? null,
+              details: error.details ?? null,
+              hint: error.hint ?? null,
+              extra: extraMeta,
+              isError: true
+            });
+            if (showMsg) showToast(`${label}: ${error.message || 'Check diagnostic panel'}`);
           } else {
-            setSupaStatus('CONNECTED · LIVE', true);
+            setSupaStatus('SYNC SUCCESS', true);
+            recordSupaDiagnostic({
+              operation: 'pushStateToSupabase',
+              statusLabel: 'SYNC SUCCESS',
+              httpStatus,
+              message: 'Upsert completed without error.',
+              extra: extraMeta,
+              isError: false
+            });
             if (showMsg) showToast('Synced live to Supabase!');
           }
         } catch (err) {
-          setSupaStatus('SYNC ERROR', false);
-          if (showMsg) showToast('Could not reach Supabase right now.');
+          setSupaStatus('SYNC FAILED', false);
+          recordSupaDiagnostic({
+            operation: 'pushStateToSupabase',
+            statusLabel: 'SYNC FAILED',
+            httpStatus: err && err.status ? err.status : null,
+            code: err && err.code ? err.code : null,
+            message: err && err.message ? err.message : String(err),
+            isError: true
+          });
+          if (showMsg) showToast('Sync failed — see Admin diagnostic panel.');
         }
       }
 
       async function pullStateFromSupabase(showMsg = false) {
-        if (!sbClient) { setSupaStatus('OFFLINE', false); return; }
+        if (!sbClient) {
+          setSupaStatus('OFFLINE', false);
+          recordSupaDiagnostic({ operation: 'pullStateFromSupabase', statusLabel: 'SYNC FAILED', message: 'Supabase client not initialized.', isError: true });
+          return;
+        }
         try {
-          const { data, error } = await sbClient
+          const resp = await sbClient
             .from(SUPABASE_TABLE)
             .select('data')
             .eq('id', 'main')
             .maybeSingle();
+          const data = resp && resp.data;
+          const error = resp && resp.error;
+          const httpStatus = resp ? resp.status : null;
           if (error) {
-            setSupaStatus('SETUP NEEDED', false);
-            if (showMsg) showToast('Supabase table not ready yet.');
+            const label = classifySupaError(error, httpStatus, 'pullStateFromSupabase');
+            setSupaStatus(label, false);
+            recordSupaDiagnostic({
+              operation: 'pullStateFromSupabase',
+              statusLabel: label,
+              httpStatus,
+              code: error.code ?? null,
+              message: error.message ?? null,
+              details: error.details ?? null,
+              hint: error.hint ?? null,
+              isError: true
+            });
+            if (showMsg) showToast(`${label}: ${error.message || 'Check diagnostic panel'}`);
             return;
           }
           setSupaStatus('CONNECTED · LIVE', true);
+          if (showMsg) {
+            recordSupaDiagnostic({
+              operation: 'pullStateFromSupabase',
+              statusLabel: 'SYNC SUCCESS',
+              httpStatus,
+              message: data && data.data ? 'Cloud state loaded.' : 'Connected; cloud row is empty.',
+              isError: false
+            });
+          }
           if (data && data.data && typeof data.data === 'object') {
             const d = data.data;
             if (typeof d.heroBio === 'string' && d.heroBio) state.heroBio = d.heroBio;
@@ -1981,22 +2137,64 @@
             showToast('Connected! Cloud is empty — click Sync All to Cloud.');
           }
         } catch (err) {
-          setSupaStatus('OFFLINE', false);
+          setSupaStatus('SYNC FAILED', false);
+          recordSupaDiagnostic({
+            operation: 'pullStateFromSupabase',
+            statusLabel: 'SYNC FAILED',
+            httpStatus: err && err.status ? err.status : null,
+            code: err && err.code ? err.code : null,
+            message: err && err.message ? err.message : String(err),
+            isError: true
+          });
         }
       }
 
       async function uploadToSupabaseStorage(dataUrl, folder, fileName) {
         if (!sbClient || !dataUrl || !dataUrl.startsWith('data:')) return dataUrl;
+        const sizeKb = Math.round(dataUrl.length / 1024);
         try {
           const res = await fetch(dataUrl);
           const blob = await res.blob();
           const safeName = String(fileName || 'file').replace(/[^a-zA-Z0-9._-]/g, '_');
           const path = `${folder}/${Date.now()}-${safeName}`;
           const { error } = await sbClient.storage.from(SUPABASE_BUCKET).upload(path, blob, { upsert: true, contentType: blob.type || 'application/octet-stream' });
-          if (error) return dataUrl;
+          if (error) {
+            recordSupaDiagnostic({
+              operation: 'uploadToSupabaseStorage',
+              statusLabel: 'STORAGE UPLOAD ERROR',
+              httpStatus: error.statusCode ?? error.status ?? null,
+              code: error.code ?? error.name ?? null,
+              message: error.message ?? null,
+              details: error.details ?? null,
+              hint: error.hint ?? null,
+              extra: `folder: ${folder} | size: ~${sizeKb} KB | fallback: returning Base64 data URL (existing behavior preserved)`,
+              isError: true
+            });
+            return dataUrl;
+          }
           const { data } = sbClient.storage.from(SUPABASE_BUCKET).getPublicUrl(path);
-          return (data && data.publicUrl) ? data.publicUrl : dataUrl;
+          if (data && data.publicUrl) {
+            console.info('[Supabase Diagnostic] Storage upload succeeded:', { folder, sizeKb });
+            return data.publicUrl;
+          }
+          recordSupaDiagnostic({
+            operation: 'uploadToSupabaseStorage',
+            statusLabel: 'STORAGE UPLOAD ERROR',
+            message: 'Upload returned no publicUrl; falling back to Base64 data URL.',
+            extra: `folder: ${folder} | size: ~${sizeKb} KB`,
+            isWarning: true
+          });
+          return dataUrl;
         } catch (err) {
+          recordSupaDiagnostic({
+            operation: 'uploadToSupabaseStorage',
+            statusLabel: 'STORAGE UPLOAD ERROR',
+            httpStatus: err && (err.statusCode ?? err.status) ? (err.statusCode ?? err.status) : null,
+            code: err && err.code ? err.code : null,
+            message: err && err.message ? err.message : String(err),
+            extra: `folder: ${folder} | size: ~${sizeKb} KB | fallback: returning Base64 data URL`,
+            isError: true
+          });
           return dataUrl;
         }
       }
