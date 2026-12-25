@@ -535,7 +535,7 @@
       transition: max-height 0.38s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.25s ease;
     }
     #mobileMenu.open {
-      max-height: 460px;
+      max-height: 520px;
       opacity: 1;
     }
 
@@ -622,15 +622,16 @@
         </span>
       </button>
 
-      <!-- Desktop Menu (7 Pages) -->
+      <!-- Desktop Menu (8 Pages) -->
       <div class="hidden lg:flex items-center gap-0.5 bg-slate-900/65 border border-slate-800/80 rounded-full px-1.5 py-1">
-        <button type="button" data-nav="home" class="nav-link active px-3 py-1.5 text-xs font-medium text-slate-400 hover:text-slate-100 rounded-full whitespace-nowrap">Home</button>
-        <button type="button" data-nav="about" class="nav-link px-3 py-1.5 text-xs font-medium text-slate-400 hover:text-slate-100 rounded-full whitespace-nowrap">About</button>
-        <button type="button" data-nav="skills" class="nav-link px-3 py-1.5 text-xs font-medium text-slate-400 hover:text-slate-100 rounded-full whitespace-nowrap">Skills</button>
-        <button type="button" data-nav="projects" class="nav-link px-3 py-1.5 text-xs font-medium text-slate-400 hover:text-slate-100 rounded-full whitespace-nowrap">Projects</button>
-        <button type="button" data-nav="journey" class="nav-link px-3 py-1.5 text-xs font-medium text-slate-400 hover:text-slate-100 rounded-full whitespace-nowrap">My Journey</button>
-        <button type="button" data-nav="blog" class="nav-link px-3 py-1.5 text-xs font-medium text-slate-400 hover:text-slate-100 rounded-full whitespace-nowrap">Blog</button>
-        <button type="button" data-nav="contact" class="nav-link px-3 py-1.5 text-xs font-medium text-slate-400 hover:text-slate-100 rounded-full whitespace-nowrap">Contact</button>
+        <button type="button" data-nav="home" class="nav-link active px-2.5 py-1.5 text-xs font-medium text-slate-400 hover:text-slate-100 rounded-full whitespace-nowrap">Home</button>
+        <button type="button" data-nav="about" class="nav-link px-2.5 py-1.5 text-xs font-medium text-slate-400 hover:text-slate-100 rounded-full whitespace-nowrap">About</button>
+        <button type="button" data-nav="skills" class="nav-link px-2.5 py-1.5 text-xs font-medium text-slate-400 hover:text-slate-100 rounded-full whitespace-nowrap">Skills</button>
+        <button type="button" data-nav="projects" class="nav-link px-2.5 py-1.5 text-xs font-medium text-slate-400 hover:text-slate-100 rounded-full whitespace-nowrap">Projects</button>
+        <button type="button" data-nav="journey" class="nav-link px-2.5 py-1.5 text-xs font-medium text-slate-400 hover:text-slate-100 rounded-full whitespace-nowrap">Journey</button>
+        <button type="button" data-nav="blog" class="nav-link px-2.5 py-1.5 text-xs font-medium text-slate-400 hover:text-slate-100 rounded-full whitespace-nowrap">Blog</button>
+        <button type="button" data-nav="gallery" class="nav-link px-2.5 py-1.5 text-xs font-medium text-slate-400 hover:text-slate-100 rounded-full whitespace-nowrap">Gallery</button>
+        <button type="button" data-nav="contact" class="nav-link px-2.5 py-1.5 text-xs font-medium text-slate-400 hover:text-slate-100 rounded-full whitespace-nowrap">Contact</button>
       </div>
 
       <!-- Desktop Right CTA -->
@@ -650,7 +651,7 @@
       </button>
     </nav>
 
-    <!-- Mobile Menu Drawer (7 Pages) -->
+    <!-- Mobile Menu Drawer (8 Pages) -->
     <div id="mobileMenu" class="lg:hidden border-t border-slate-800/70 bg-[#05070b]/95 backdrop-blur-xl">
       <div class="px-5 py-4 flex flex-col gap-1.5">
         <button type="button" data-nav="home" class="mobile-nav-item text-left px-4 py-2.5 rounded-xl text-sm font-medium text-sky-300 bg-sky-500/10 border border-sky-500/25">Home</button>
@@ -659,6 +660,7 @@
         <button type="button" data-nav="projects" class="mobile-nav-item text-left px-4 py-2.5 rounded-xl text-sm font-medium text-slate-300 hover:bg-slate-800/60">Projects</button>
         <button type="button" data-nav="journey" class="mobile-nav-item text-left px-4 py-2.5 rounded-xl text-sm font-medium text-slate-300 hover:bg-slate-800/60">My Journey</button>
         <button type="button" data-nav="blog" class="mobile-nav-item text-left px-4 py-2.5 rounded-xl text-sm font-medium text-slate-300 hover:bg-slate-800/60">Blog / Insights</button>
+        <button type="button" data-nav="gallery" class="mobile-nav-item text-left px-4 py-2.5 rounded-xl text-sm font-medium text-slate-300 hover:bg-slate-800/60">Gallery</button>
         <button type="button" data-nav="contact" class="mobile-nav-item text-left px-4 py-2.5 rounded-xl text-sm font-medium text-slate-300 hover:bg-slate-800/60">Contact</button>
       </div>
     </div>
@@ -1343,10 +1345,29 @@
       </article>
     </section>
 
+    <!-- ==================== PAGE 8: GALLERY ==================== -->
+    <section id="page-gallery" class="page-view" aria-label="Gallery">
+      <div class="mb-10 flex flex-col sm:flex-row sm:items-end justify-between gap-4" data-reveal="up">
+        <div>
+          <p class="font-mono text-xs tracking-widest uppercase text-sky-400 mb-2">07 / Gallery</p>
+          <h2 class="font-display text-3xl sm:text-4xl font-bold tracking-tight text-slate-50">
+            Visual <span class="gradient-shift">Snapshots &amp; Moments</span>
+          </h2>
+          <p class="text-sm text-slate-400 mt-2 max-w-2xl">
+            Curated photographs and moments from my learning journey, workspace, and projects. Click any image to view it full screen.
+          </p>
+        </div>
+        <div class="self-start sm:self-auto px-3.5 py-1.5 rounded-full bg-slate-900/80 border border-slate-800 text-xs font-mono text-sky-300" id="galleryPageCounter">
+          0 / 10 Images
+        </div>
+      </div>
+      <div id="galleryPageGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5"></div>
+    </section>
+
     <!-- ==================== PAGE 5: CONTACT ==================== -->
     <section id="page-contact" class="page-view" aria-label="Contact">
       <div class="mb-10">
-        <p class="font-mono text-xs tracking-widest uppercase text-sky-400 mb-2">07 / Contact</p>
+        <p class="font-mono text-xs tracking-widest uppercase text-sky-400 mb-2">08 / Contact</p>
         <h2 class="font-display text-3xl sm:text-4xl font-bold tracking-tight text-slate-50">
           Let's connect and <span class="gradient-shift">talk ideas.</span>
         </h2>
@@ -1372,7 +1393,7 @@
               <p class="text-xs font-mono text-slate-500 uppercase tracking-widest">Location</p>
               <p class="text-sm text-slate-200 mt-2 flex items-center gap-2">
                 <i data-lucide="map-pin" class="w-4 h-4 text-emerald-400"></i>
-                <span>Mannarkkad, Palakkad, Kerala, India</span>
+                <span id="contactLocationDisplay">Mannarkkad, Palakkad, Kerala, India</span>
               </p>
             </div>
 
@@ -1558,7 +1579,9 @@
         <!-- Admin Tabs -->
         <div class="px-6 pt-4 pb-3 border-b border-slate-800/80 bg-slate-950/50 flex flex-wrap gap-2">
           <button type="button" data-admin-tab="profile" class="admin-tab-btn px-3.5 py-1.5 rounded-full text-xs font-medium bg-sky-500/20 text-sky-300 border border-sky-500/35">Profile Photo</button>
-          <button type="button" data-admin-tab="gallery" class="admin-tab-btn px-3.5 py-1.5 rounded-full text-xs font-medium text-slate-400 hover:text-slate-200 border border-transparent">Gallery Images</button>
+          <button type="button" data-admin-tab="skills" class="admin-tab-btn px-3.5 py-1.5 rounded-full text-xs font-medium text-slate-400 hover:text-slate-200 border border-transparent">Skills</button>
+          <button type="button" data-admin-tab="gallery" class="admin-tab-btn px-3.5 py-1.5 rounded-full text-xs font-medium text-slate-400 hover:text-slate-200 border border-transparent">Gallery (10)</button>
+          <button type="button" data-admin-tab="contact" class="admin-tab-btn px-3.5 py-1.5 rounded-full text-xs font-medium text-slate-400 hover:text-slate-200 border border-transparent">Contact</button>
           <button type="button" data-admin-tab="projects" class="admin-tab-btn px-3.5 py-1.5 rounded-full text-xs font-medium text-slate-400 hover:text-slate-200 border border-transparent">Projects</button>
           <button type="button" data-admin-tab="journey" class="admin-tab-btn px-3.5 py-1.5 rounded-full text-xs font-medium text-slate-400 hover:text-slate-200 border border-transparent">Journey</button>
           <button type="button" data-admin-tab="blog" class="admin-tab-btn px-3.5 py-1.5 rounded-full text-xs font-medium text-slate-400 hover:text-slate-200 border border-transparent">Blog</button>
@@ -1619,7 +1642,7 @@
           <!-- TAB 2: GALLERY ADD & EDIT -->
           <div id="tab-gallery" class="admin-tab-pane hidden space-y-5">
             <div class="rounded-2xl bg-slate-950/65 border border-slate-800 p-4 space-y-3">
-              <p class="text-xs font-mono text-sky-400 uppercase tracking-wider">Add New Images</p>
+              <div class="flex items-center justify-between gap-2"><p class="text-xs font-mono text-sky-400 uppercase tracking-wider">Add New Images (Max 10)</p><span id="adminGalleryCounter" class="text-[11px] font-mono text-emerald-300">0 / 10</span></div>
               <input id="galleryUploadInput" type="file" accept="image/*" multiple class="block w-full text-xs text-slate-400 file:mr-3 file:py-1.5 file:px-3.5 file:rounded-full file:border-0 file:bg-sky-500/20 file:text-sky-300 hover:file:bg-sky-500/30 cursor-pointer">
               <input id="galleryCaptionInput" type="text" placeholder="Caption for new image(s)" class="w-full rounded-xl bg-slate-900 border border-slate-800 focus:border-sky-400 focus:outline-none px-3.5 py-2 text-xs text-slate-100">
               <div id="galleryPendingList" class="hidden grid grid-cols-3 gap-2"></div>
@@ -1756,6 +1779,46 @@
                 <button type="button" id="adminDeleteResumeBtn" class="px-4 py-1.5 rounded-full bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/35 text-rose-300 text-xs font-medium">Delete Resume</button>
               </div>
             </div>
+          </div>
+
+          <!-- TAB: SKILLS MANAGER -->
+          <div id="tab-skills" class="admin-tab-pane hidden space-y-4">
+            <form id="skillAdminForm" class="grid sm:grid-cols-2 gap-3 rounded-2xl bg-slate-950/65 border border-slate-800 p-4">
+              <p class="sm:col-span-2 text-xs font-mono text-sky-400 uppercase tracking-wider" id="skillFormHeading">Add / Edit Skill</p>
+              <input id="skNameInput" type="text" required placeholder="Skill name (e.g. Docker)" class="rounded-xl bg-slate-900 border border-slate-800 px-3 py-2 text-xs text-slate-100">
+              <select id="skCatInput" class="rounded-xl bg-slate-900 border border-slate-800 px-3 py-2 text-xs text-slate-100">
+                <option value="technical">Technical</option>
+                <option value="communication">Communication</option>
+              </select>
+              <input id="skStatusInput" type="text" required placeholder="Honest status (e.g. Currently Learning)" class="rounded-xl bg-slate-900 border border-slate-800 px-3 py-2 text-xs text-slate-100">
+              <select id="skColorInput" class="rounded-xl bg-slate-900 border border-slate-800 px-3 py-2 text-xs text-slate-100">
+                <option value="sky">Cyan Badge</option>
+                <option value="emerald">Emerald Badge</option>
+                <option value="indigo">Indigo Badge</option>
+              </select>
+              <textarea id="skDescInput" rows="2" required placeholder="Short honest description" class="sm:col-span-2 rounded-xl bg-slate-900 border border-slate-800 px-3 py-2 text-xs text-slate-100 resize-none"></textarea>
+              <div class="sm:col-span-2 flex justify-end gap-2">
+                <button type="button" id="skCancelEditBtn" class="hidden px-3.5 py-1.5 rounded-full bg-slate-800 text-slate-300 text-xs">Cancel</button>
+                <button type="submit" id="skSubmitBtn" class="px-4 py-1.5 rounded-full bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-semibold">Add Skill</button>
+              </div>
+            </form>
+            <div id="adminSkillsList" class="space-y-2"></div>
+          </div>
+
+          <!-- TAB: CONTACT INFO MANAGER -->
+          <div id="tab-contact" class="admin-tab-pane hidden space-y-4">
+            <form id="contactAdminForm" class="space-y-3 rounded-2xl bg-slate-950/65 border border-slate-800 p-4">
+              <p class="text-xs font-mono text-sky-400 uppercase tracking-wider">Edit Contact Details</p>
+              <div>
+                <label class="block text-[11px] font-mono text-slate-400 mb-1">EMAIL</label>
+                <input id="editContactEmail" type="email" class="w-full rounded-xl bg-slate-900 border border-slate-800 px-3.5 py-2 text-xs text-slate-100">
+              </div>
+              <div>
+                <label class="block text-[11px] font-mono text-slate-400 mb-1">LOCATION</label>
+                <input id="editContactLocation" type="text" class="w-full rounded-xl bg-slate-900 border border-slate-800 px-3.5 py-2 text-xs text-slate-100">
+              </div>
+              <button type="submit" class="px-4 py-2 rounded-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-semibold">Save Contact Info</button>
+            </form>
           </div>
 
           <!-- TAB 4: EDIT BIO / SITE TEXT -->
@@ -2436,7 +2499,7 @@
       }
 
       // ---------- Navigation ----------
-      const VALID_PAGES = ['home', 'about', 'skills', 'projects', 'journey', 'blog', 'contact'];
+      const VALID_PAGES = ['home', 'about', 'skills', 'projects', 'journey', 'blog', 'gallery', 'contact'];
       const PAGE_META = {
         home: ['Razeen Ismail K. — Technology, AI & Independent Projects', 'Personal portfolio of Razeen Ismail K. (Mahmood Razeen K.), BBA student, aspiring developer, and independent AI project builder.'],
         about: ['About — Razeen Ismail K.', 'Learn about Mahmood Razeen K., BBA student at Al Jamia Arts and Science College, public speaking experience, and technology journey.'],
@@ -2444,6 +2507,7 @@
         projects: ['Projects — Lean Trader AI v4 | Razeen Ismail K.', 'Explore Lean Trader AI v4 – Modular RS + Compound Chain, an automated NSE swing-trading and paper-execution platform.'],
         journey: ['My Journey — Razeen Ismail K.', 'Interactive learning and development timeline of Razeen Ismail K.'],
         blog: ['Blog & Insights — Razeen Ismail K.', 'Notes and insights on Linux, Python, Git, AI, DevOps, automation, and project builds.'],
+        gallery: ['Gallery — Razeen Ismail K.', 'Visual snapshots and moments from Razeen Ismail K.'],
         contact: ['Contact — Razeen Ismail K.', 'Connect with Razeen Ismail K. via email, LinkedIn, GitHub, or Instagram.']
       };
       function navigateTo(page, updateHash = true) {
@@ -2619,9 +2683,45 @@
       });
 
       // ---------- Render Gallery (Public + Admin Edit Controls) ----------
+      const MAX_GALLERY_IMAGES = 10;
       function renderGallery() {
         const grid = document.getElementById('galleryGrid');
+        const pageGrid = document.getElementById('galleryPageGrid');
+        const pageCounter = document.getElementById('galleryPageCounter');
+        const adminCounter = document.getElementById('adminGalleryCounter');
         const adminList = document.getElementById('adminGalleryItems');
+        if (pageCounter) pageCounter.textContent = `${state.gallery.length} / ${MAX_GALLERY_IMAGES} Images`;
+        if (adminCounter) adminCounter.textContent = `${state.gallery.length} / ${MAX_GALLERY_IMAGES}`;
+
+        if (pageGrid) {
+          pageGrid.innerHTML = '';
+          if (!state.gallery.length) {
+            pageGrid.innerHTML = `<div class="sm:col-span-2 lg:col-span-3 glass-card rounded-3xl p-12 text-center"><p class="text-sm text-slate-400">No gallery images uploaded yet.</p></div>`;
+          } else {
+            state.gallery.forEach((item, idx) => {
+              const styleStr = `transform:scale(${(item.zoom ?? 100) / 100}); filter:brightness(${item.brightness ?? 100}%) contrast(${item.contrast ?? 100}%);`;
+              const card = document.createElement('button');
+              card.type = 'button';
+              card.className = 'group glass-card spotlight-card rounded-2xl overflow-hidden text-left focus:outline-none hover:-translate-y-1.5';
+              card.setAttribute('data-reveal', 'up');
+              card.style.transitionDelay = `${Math.min(idx * 65, 320)}ms`;
+              card.innerHTML = `
+                <div class="relative aspect-[4/3] bg-slate-950 overflow-hidden">
+                  <img src="${escapeAttr(item.src)}" alt="${escapeAttr(item.caption || 'Gallery photograph')}" style="${styleStr}" class="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105">
+                  <div class="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex items-end p-4">
+                    <span class="text-xs font-mono text-sky-300">Open full view</span>
+                  </div>
+                </div>
+                <div class="p-4 flex items-center justify-between gap-2">
+                  <p class="text-xs text-slate-300 line-clamp-2">${escapeHtml(item.caption || 'Gallery snapshot')}</p>
+                  <span class="font-mono text-[10px] text-slate-500 shrink-0">${String(idx + 1).padStart(2, '0')}</span>
+                </div>
+              `;
+              card.addEventListener('click', () => openLightbox(item.src, item.caption || 'Gallery snapshot', styleStr));
+              pageGrid.appendChild(card);
+            });
+          }
+        }
         if (!grid) return;
 
         grid.innerHTML = '';
@@ -2749,7 +2849,8 @@
       function renderSkills() {
         const grid = document.getElementById('skillsGrid');
         if (!grid) return;
-        const filtered = SKILLS.filter(s => currentSkillFilter === 'all' || s.category === currentSkillFilter);
+        const activeSkills = (Array.isArray(state.skills) && state.skills.length) ? state.skills : SKILLS;
+        const filtered = activeSkills.filter(s => currentSkillFilter === 'all' || s.category === currentSkillFilter);
         grid.innerHTML = '';
         filtered.forEach(skill => {
           const badge = {
@@ -3722,6 +3823,98 @@
       function escapeAttr(s) { return escapeHtml(s); }
       function refreshIcons() { if (window.lucide?.createIcons) window.lucide.createIcons(); }
 
+      // ---------- Editable Skills & Contact Admin (auto-syncs via existing saveState -> Supabase!) ----------
+      let editingSkillId = null;
+      function getEditableSkills() {
+        if (!Array.isArray(state.skills) || !state.skills.length) state.skills = SKILLS.map(x => ({ ...x }));
+        return state.skills;
+      }
+      function renderAdminSkillsList() {
+        const box = document.getElementById('adminSkillsList');
+        if (!box) return;
+        const list = getEditableSkills();
+        box.innerHTML = '';
+        list.forEach(sk => {
+          const row = document.createElement('div');
+          row.className = 'rounded-xl bg-slate-950/65 border border-slate-800 px-4 py-2.5 flex items-center justify-between gap-3';
+          row.innerHTML = `<div class="min-w-0"><p class="text-xs font-semibold text-slate-200 truncate">${escapeHtml(sk.name)}</p><p class="text-[10px] font-mono text-slate-500">${escapeHtml(sk.status)}</p></div><div class="flex gap-1.5 shrink-0"><button type="button" data-sk-edit="${escapeAttr(sk.id)}" class="px-2.5 py-1 rounded bg-sky-500/20 text-sky-300 text-[10px]">Edit</button><button type="button" data-sk-del="${escapeAttr(sk.id)}" class="px-2.5 py-1 rounded bg-rose-500/20 text-rose-300 text-[10px]">Delete</button></div>`;
+          row.querySelector('[data-sk-edit]').addEventListener('click', () => {
+            editingSkillId = sk.id;
+            document.getElementById('skillFormHeading').textContent = 'Edit Skill';
+            document.getElementById('skSubmitBtn').textContent = 'Save Skill';
+            document.getElementById('skCancelEditBtn').classList.remove('hidden');
+            document.getElementById('skNameInput').value = sk.name;
+            document.getElementById('skCatInput').value = sk.category;
+            document.getElementById('skStatusInput').value = sk.status;
+            document.getElementById('skColorInput').value = sk.statusColor || 'sky';
+            document.getElementById('skDescInput').value = sk.description;
+          });
+          row.querySelector('[data-sk-del]').addEventListener('click', () => {
+            state.skills = getEditableSkills().filter(x => x.id !== sk.id);
+            saveState(); renderSkills(); renderAdminSkillsList(); showToast('Skill deleted.');
+          });
+          box.appendChild(row);
+        });
+      }
+      document.getElementById('skCancelEditBtn')?.addEventListener('click', () => {
+        editingSkillId = null;
+        document.getElementById('skillFormHeading').textContent = 'Add / Edit Skill';
+        document.getElementById('skSubmitBtn').textContent = 'Add Skill';
+        document.getElementById('skCancelEditBtn').classList.add('hidden');
+        document.getElementById('skillAdminForm')?.reset();
+      });
+      document.getElementById('skillAdminForm')?.addEventListener('submit', e => {
+        e.preventDefault();
+        const list = getEditableSkills();
+        const payload = {
+          name: document.getElementById('skNameInput').value.trim(),
+          category: document.getElementById('skCatInput').value,
+          status: document.getElementById('skStatusInput').value.trim(),
+          statusColor: document.getElementById('skColorInput').value,
+          description: document.getElementById('skDescInput').value.trim(),
+          icon: document.getElementById('skCatInput').value === 'communication' ? 'message-square-text' : 'terminal'
+        };
+        if (editingSkillId) {
+          const item = list.find(x => x.id === editingSkillId);
+          if (item) Object.assign(item, payload);
+          showToast('Skill updated!');
+        } else {
+          list.push({ id: `sk-${Date.now()}`, ...payload });
+          showToast('Skill added!');
+        }
+        editingSkillId = null;
+        document.getElementById('skCancelEditBtn').classList.add('hidden');
+        document.getElementById('skSubmitBtn').textContent = 'Add Skill';
+        e.target.reset();
+        saveState(); renderSkills(); renderAdminSkillsList();
+      });
+      function renderContactInfo() {
+        const emailEl = document.getElementById('contactEmailDisplay');
+        const locEl = document.getElementById('contactLocationDisplay');
+        const curEmail = state.contactEmail || OWNER_EMAIL;
+        const curLoc = state.contactLocation || 'Mannarkkad, Palakkad, Kerala, India';
+        if (emailEl) { emailEl.textContent = curEmail; emailEl.href = `mailto:${curEmail}`; }
+        if (locEl) locEl.textContent = curLoc;
+        const inEmail = document.getElementById('editContactEmail');
+        const inLoc = document.getElementById('editContactLocation');
+        if (inEmail) inEmail.value = curEmail;
+        if (inLoc) inLoc.value = curLoc;
+      }
+      document.getElementById('contactAdminForm')?.addEventListener('submit', e => {
+        e.preventDefault();
+        state.contactEmail = document.getElementById('editContactEmail').value.trim() || OWNER_EMAIL;
+        state.contactLocation = document.getElementById('editContactLocation').value.trim();
+        saveState(); renderContactInfo(); showToast('Contact details updated!');
+      });
+
+      // Enforce max 10 images on gallery upload
+      const _galInput = document.getElementById('galleryUploadInput');
+      _galInput?.addEventListener('change', () => {
+        if (state.gallery.length >= MAX_GALLERY_IMAGES) {
+          showToast(`Gallery limit reached (${MAX_GALLERY_IMAGES} images max). Delete an image first.`);
+        }
+      });
+
       window.addEventListener('DOMContentLoaded', () => {
         renderBio();
         renderProfilePhotos();
@@ -3733,6 +3926,8 @@
         renderBlogCategories();
         renderBlog();
         renderResumeUI();
+        renderAdminSkillsList();
+        renderContactInfo();
         pullStateFromSupabase(false);
         bindTiltEffects();
         bindSpotlightCards();
