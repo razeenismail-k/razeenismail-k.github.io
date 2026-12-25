@@ -1518,8 +1518,43 @@
         </button>
       </div>
 
-      <!-- Admin Dashboard (Hidden from public visitors, no password gate) -->
-      <div id="adminPanel" class="flex flex-col max-h-[80vh]">
+      <!-- Phase 4A: Supabase Auth Login Gate (shown whenever no valid Admin session exists) -->
+      <div id="adminAuthGate" class="p-6 sm:p-8 space-y-5">
+        <div class="space-y-1.5">
+          <p class="text-xs font-mono uppercase tracking-wider text-sky-400">Supabase Authentication Required</p>
+          <p class="text-sm text-slate-300 leading-relaxed">Sign in with your administrator email and password to access the private dashboard and cloud sync controls.</p>
+        </div>
+        <form id="adminLoginForm" class="space-y-4" novalidate>
+          <div>
+            <label for="adminEmailInput" class="block text-xs font-mono text-slate-400 mb-1.5">ADMIN EMAIL</label>
+            <input id="adminEmailInput" type="email" required autocomplete="email" placeholder="you@example.com" class="w-full rounded-xl bg-slate-950 border border-slate-800 focus:border-sky-400 focus:outline-none px-4 py-3 text-sm text-slate-100 placeholder:text-slate-600">
+          </div>
+          <div>
+            <label for="adminPasswordInput" class="block text-xs font-mono text-slate-400 mb-1.5">PASSWORD</label>
+            <input id="adminPasswordInput" type="password" required autocomplete="current-password" placeholder="Enter your password" class="w-full rounded-xl bg-slate-950 border border-slate-800 focus:border-sky-400 focus:outline-none px-4 py-3 text-sm text-slate-100 placeholder:text-slate-600">
+          </div>
+          <p id="adminAuthError" class="hidden rounded-xl bg-rose-500/10 border border-rose-500/30 px-3.5 py-2.5 text-xs text-rose-300"></p>
+          <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <span class="text-[11px] font-mono text-slate-500">SESSION PERSISTED VIA SUPABASE AUTH</span>
+            <button type="submit" id="adminLoginSubmitBtn" class="px-6 py-2.5 rounded-full bg-gradient-to-r from-sky-500 to-emerald-500 hover:from-sky-400 hover:to-emerald-400 text-slate-950 font-semibold text-sm transition-opacity">Sign In</button>
+          </div>
+        </form>
+      </div>
+
+      <!-- Admin Dashboard (Hidden from public visitors & gated behind valid Supabase Auth session) -->
+      <div id="adminPanel" class="hidden flex flex-col max-h-[80vh]">
+        <!-- Authenticated Session Bar + Logout -->
+        <div class="px-6 py-2.5 border-b border-slate-800/80 bg-slate-950/75 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="w-2 h-2 rounded-full bg-emerald-400 shrink-0"></span>
+            <span class="text-slate-400 shrink-0">Signed in as</span>
+            <span id="adminSessionEmail" class="font-mono text-slate-200 truncate"></span>
+          </div>
+          <button type="button" id="adminLogoutBtn" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 font-medium transition-colors">
+            <i data-lucide="log-out" class="w-3.5 h-3.5"></i>
+            <span>Logout</span>
+          </button>
+        </div>
         <!-- Admin Tabs -->
         <div class="px-6 pt-4 pb-3 border-b border-slate-800/80 bg-slate-950/50 flex flex-wrap gap-2">
           <button type="button" data-admin-tab="profile" class="admin-tab-btn px-3.5 py-1.5 rounded-full text-xs font-medium bg-sky-500/20 text-sky-300 border border-sky-500/35">Profile Photo</button>
@@ -1785,7 +1820,13 @@
       let sbClient = null;
       try {
         if (window.supabase && typeof window.supabase.createClient === 'function') {
-          sbClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+          sbClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
+            auth: {
+              persistSession: true,
+              autoRefreshToken: true,
+              detectSessionInUrl: false
+            }
+          });
         }
       } catch (e) { sbClient = null; }
       const DEFAULT_PASS_HASH = 'c8f5e53477092f7b1332872b8d5f7bb641d945f2c48c8a1f6d136b706a5f0f99'; // fallback plain check below if crypto unavailable
@@ -1999,10 +2040,55 @@
         detEl.textContent = lines.join('\n');
       }
 
+      let currentAdminSession = null;
+
+      async function getValidAdminSession() {
+        if (!sbClient || !sbClient.auth) return null;
+        try {
+          const { data, error } = await sbClient.auth.getSession();
+          if (error) {
+            currentAdminSession = null;
+            return null;
+          }
+          currentAdminSession = data && data.session ? data.session : null;
+          return currentAdminSession;
+        } catch (err) {
+          currentAdminSession = null;
+          return null;
+        }
+      }
+
+      function syncAdminAuthUI(session) {
+        const gate = document.getElementById('adminAuthGate');
+        const panel = document.getElementById('adminPanel');
+        const emailEl = document.getElementById('adminSessionEmail');
+        const isAuthed = Boolean(session && session.user);
+        currentAdminSession = isAuthed ? session : null;
+        adminUnlocked = isAuthed;
+        if (gate) gate.classList.toggle('hidden', isAuthed);
+        if (panel) panel.classList.toggle('hidden', !isAuthed);
+        if (emailEl) emailEl.textContent = isAuthed ? (session.user.email || session.user.id || 'Admin') : '';
+        if (isAuthed) syncProfileSlidersFromState();
+        refreshIcons();
+      }
+
       async function pushStateToSupabase(showMsg = false) {
         if (!sbClient) {
           setSupaStatus('OFFLINE', false);
           recordSupaDiagnostic({ operation: 'pushStateToSupabase', statusLabel: 'SYNC FAILED', message: 'Supabase client not initialized.', isError: true });
+          return;
+        }
+        const session = await getValidAdminSession();
+        if (!session || !session.user) {
+          setSupaStatus('AUTH REQUIRED', false);
+          recordSupaDiagnostic({
+            operation: 'pushStateToSupabase',
+            statusLabel: 'AUTH REQUIRED',
+            message: 'Blocked database write: no valid Admin session.',
+            isWarning: true
+          });
+          if (showMsg) showToast('Admin login required before syncing to cloud.');
+          syncAdminAuthUI(null);
           return;
         }
         try {
@@ -2151,6 +2237,18 @@
 
       async function uploadToSupabaseStorage(dataUrl, folder, fileName) {
         if (!sbClient || !dataUrl || !dataUrl.startsWith('data:')) return dataUrl;
+        const session = await getValidAdminSession();
+        if (!session || !session.user) {
+          recordSupaDiagnostic({
+            operation: 'uploadToSupabaseStorage',
+            statusLabel: 'AUTH REQUIRED',
+            message: 'Blocked storage upload: no valid Admin session.',
+            isWarning: true
+          });
+          showToast('Admin login required to upload media.');
+          syncAdminAuthUI(null);
+          return null;
+        }
         const sizeKb = Math.round(dataUrl.length / 1024);
         try {
           const res = await fetch(dataUrl);
@@ -2205,7 +2303,16 @@
         } catch (err) {
           showToast('Local cache full; syncing to cloud...');
         }
-        pushStateToSupabase(false);
+        if (currentAdminSession && currentAdminSession.user) {
+          pushStateToSupabase(false);
+        } else {
+          recordSupaDiagnostic({
+            operation: 'saveState',
+            statusLabel: 'AUTH REQUIRED',
+            message: 'Skipped automatic cloud sync: Admin login required.',
+            isWarning: true
+          });
+        }
       }
 
       let state = loadState();
@@ -3188,6 +3295,7 @@
         const reader = new FileReader();
         reader.onload = async () => {
           const uploadedUrl = await uploadToSupabaseStorage(reader.result, 'resume', file.name);
+          if (!uploadedUrl) return;
           state.resume = {
             name: file.name,
             sizeKb: Math.max(1, Math.round(file.size / 1024)),
@@ -3258,11 +3366,76 @@
       // ---------- Hidden Admin Dashboard Logic ----------
       const adminModal = document.getElementById('adminModal');
 
-      function openAdminModal() {
+      async function openAdminModal() {
         adminModal.classList.remove('hidden');
         adminModal.classList.add('flex');
-        syncProfileSlidersFromState();
-        refreshIcons();
+        const session = await getValidAdminSession();
+        syncAdminAuthUI(session);
+        const errEl = document.getElementById('adminAuthError');
+        if (errEl) { errEl.textContent = ''; errEl.classList.add('hidden'); }
+      }
+
+      document.getElementById('adminLoginForm')?.addEventListener('submit', async e => {
+        e.preventDefault();
+        const email = document.getElementById('adminEmailInput').value.trim();
+        const password = document.getElementById('adminPasswordInput').value;
+        const errEl = document.getElementById('adminAuthError');
+        const btn = document.getElementById('adminLoginSubmitBtn');
+        if (errEl) { errEl.textContent = ''; errEl.classList.add('hidden'); }
+        if (!sbClient || !sbClient.auth) {
+          if (errEl) { errEl.textContent = 'Authentication service unavailable.'; errEl.classList.remove('hidden'); }
+          return;
+        }
+        if (!email || !password) {
+          if (errEl) { errEl.textContent = 'Please enter both email and password.'; errEl.classList.remove('hidden'); }
+          return;
+        }
+        if (btn) { btn.disabled = true; btn.textContent = 'Signing in...'; }
+        try {
+          const { data, error } = await sbClient.auth.signInWithPassword({ email, password });
+          if (error || !data || !data.session) {
+            if (errEl) {
+              errEl.textContent = (error && error.message) ? error.message : 'Invalid email or password.';
+              errEl.classList.remove('hidden');
+            }
+            recordSupaDiagnostic({
+              operation: 'auth.signInWithPassword',
+              statusLabel: 'AUTH FAILED',
+              code: error && error.code ? error.code : null,
+              message: error && error.message ? error.message : 'Sign-in returned no session.',
+              isWarning: true
+            });
+            return;
+          }
+          document.getElementById('adminPasswordInput').value = '';
+          syncAdminAuthUI(data.session);
+          setSupaStatus('AUTHENTICATED', true);
+          showToast('Signed in to Admin Dashboard.');
+        } catch (err) {
+          if (errEl) {
+            errEl.textContent = err && err.message ? err.message : 'Unable to sign in right now.';
+            errEl.classList.remove('hidden');
+          }
+        } finally {
+          if (btn) { btn.disabled = false; btn.textContent = 'Sign In'; }
+        }
+      });
+
+      document.getElementById('adminLogoutBtn')?.addEventListener('click', async () => {
+        try {
+          if (sbClient && sbClient.auth) {
+            await sbClient.auth.signOut();
+          }
+        } catch (err) {}
+        syncAdminAuthUI(null);
+        setSupaStatus('CONNECTED · READ ONLY', true);
+        showToast('Signed out of Admin Dashboard.');
+      });
+
+      if (sbClient && sbClient.auth && typeof sbClient.auth.onAuthStateChange === 'function') {
+        sbClient.auth.onAuthStateChange((_event, session) => {
+          syncAdminAuthUI(session);
+        });
       }
       function closeAdminModal() {
         adminModal.classList.add('hidden');
@@ -3332,7 +3505,9 @@
 
       document.getElementById('saveProfileBtn')?.addEventListener('click', async () => {
         if (pendingProfileDataUrl) {
-          state.profilePhoto = await uploadToSupabaseStorage(pendingProfileDataUrl, 'profile', 'profile.jpg');
+          const uploadedProfile = await uploadToSupabaseStorage(pendingProfileDataUrl, 'profile', 'profile.jpg');
+          if (!uploadedProfile) return;
+          state.profilePhoto = uploadedProfile;
           pendingProfileDataUrl = '';
         }
         state.profileEdit = getSliderProfileEdit();
@@ -3566,6 +3741,10 @@
         initParticles();
         refreshIcons();
         runTypewriter();
+
+        getValidAdminSession().then(session => {
+          syncAdminAuthUI(session);
+        });
 
         const initHash = window.location.hash.replace('#', '').toLowerCase();
         if (initHash === 'admin') {
