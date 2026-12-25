@@ -1987,7 +1987,10 @@
           journey: DEFAULT_JOURNEY,
           categories: DEFAULT_CATEGORIES,
           articles: [],
-          resume: null
+          resume: null,
+          skills: SKILLS.map(x => ({ ...x })),
+          contactEmail: OWNER_EMAIL,
+          contactLocation: 'Mannarkkad, Palakkad, Kerala, India'
         };
         try {
           const raw = localStorage.getItem(STORAGE_KEY);
@@ -2004,7 +2007,10 @@
             journey: Array.isArray(p.journey) && p.journey.length ? p.journey : DEFAULT_JOURNEY,
             categories: Array.isArray(p.categories) && p.categories.length ? p.categories : DEFAULT_CATEGORIES,
             articles: Array.isArray(p.articles) ? p.articles : [],
-            resume: p.resume && typeof p.resume === 'object' && p.resume.dataUrl ? p.resume : null
+            resume: p.resume && typeof p.resume === 'object' && p.resume.dataUrl ? p.resume : null,
+            skills: Array.isArray(p.skills) && p.skills.length ? p.skills : SKILLS.map(x => ({ ...x })),
+            contactEmail: typeof p.contactEmail === 'string' && p.contactEmail ? p.contactEmail : OWNER_EMAIL,
+            contactLocation: typeof p.contactLocation === 'string' && p.contactLocation ? p.contactLocation : 'Mannarkkad, Palakkad, Kerala, India'
           };
         } catch (err) {
           return fallback;
@@ -2135,64 +2141,179 @@
         refreshIcons();
       }
 
-      async function pushStateToSupabase(showMsg = false) {
-        if (!sbClient) {
-          setSupaStatus('OFFLINE', false);
-          recordSupaDiagnostic({ operation: 'pushStateToSupabase', statusLabel: 'SYNC FAILED', message: 'Supabase client not initialized.', isError: true });
-          return;
+      let saveQueue = Promise.resolve();
+      let isSavingCount = 0;
+      let lastSyncedUpdatedAt = null;
+      let realtimeChannel = null;
+
+      function isDefaultAssetDataUrl(val, id) {
+        return typeof val === 'string' && val.startsWith('data:') && id === 'default-workspace';
+      }
+
+      async function migrateBase64FieldsForCloud() {
+        // Safely migrate any inline Base64 user images to Storage bucket (no data loss, no DB bloat)
+        if (typeof state.profilePhoto === 'string' && state.profilePhoto.startsWith('data:')) {
+          const url = await uploadToSupabaseStorage(state.profilePhoto, 'profile', 'profile-migrated.jpg');
+          if (!url) return { ok: false, error: 'Profile photo migration upload failed.' };
+          state.profilePhoto = url;
         }
-        const session = await getValidAdminSession();
-        if (!session || !session.user) {
-          setSupaStatus('AUTH REQUIRED', false);
-          recordSupaDiagnostic({
-            operation: 'pushStateToSupabase',
-            statusLabel: 'AUTH REQUIRED',
-            message: 'Blocked database write: no valid Admin session.',
-            isWarning: true
-          });
-          if (showMsg) showToast('Admin login required before syncing to cloud.');
-          syncAdminAuthUI(null);
-          return;
-        }
-        try {
-          const payload = {
-            heroBio: state.heroBio,
-            aboutIntro: state.aboutIntro,
-            profilePhoto: state.profilePhoto,
-            profileEdit: state.profileEdit,
-            gallery: state.gallery,
-            customProjects: state.customProjects,
-            journey: state.journey,
-            categories: state.categories,
-            articles: state.articles,
-            resume: state.resume
-          };
-          const meta = inspectPayloadMeta(payload);
-          const extraMeta = `payloadSize: ~${meta.approxJsonKb} KB | base64Fields: ${meta.base64Count}` + (meta.base64Count ? ` (~${meta.base64Kb} KB: ${meta.base64Fields.join(', ')})` : '');
-          if (meta.base64Count > 0) {
-            console.warn('[Supabase Diagnostic] Large inline Base64 fields detected in push payload:', { approxJsonKb: meta.approxJsonKb, base64Count: meta.base64Count, base64Fields: meta.base64Fields });
+        if (Array.isArray(state.articles)) {
+          for (let i = 0; i < state.articles.length; i++) {
+            const art = state.articles[i];
+            if (art && typeof art.cover === 'string' && art.cover.startsWith('data:')) {
+              const url = await uploadToSupabaseStorage(art.cover, 'blog', `cover-${art.id || i}.jpg`);
+              if (!url) return { ok: false, error: `Blog cover migration failed for "${art.title || i}".` };
+              art.cover = url;
+            }
           }
-          const resp = await sbClient
-            .from(SUPABASE_TABLE)
-            .upsert({ id: 'main', data: payload, updated_at: new Date().toISOString() }, { onConflict: 'id' });
-          const error = resp && resp.error;
-          const httpStatus = resp ? resp.status : null;
-          if (error) {
-            const label = classifySupaError(error, httpStatus, 'pushStateToSupabase');
-            setSupaStatus(label, false);
+        }
+        if (Array.isArray(state.gallery)) {
+          for (let i = 0; i < state.gallery.length; i++) {
+            const g = state.gallery[i];
+            if (g && typeof g.src === 'string' && g.src.startsWith('data:') && !isDefaultAssetDataUrl(g.src, g.id)) {
+              const url = await uploadToSupabaseStorage(g.src, 'gallery', `gallery-${g.id || i}.jpg`);
+              if (!url) return { ok: false, error: `Gallery image migration failed for item ${i + 1}.` };
+              g.src = url;
+            }
+          }
+        }
+        if (state.resume && typeof state.resume.dataUrl === 'string' && state.resume.dataUrl.startsWith('data:')) {
+          const url = await uploadToSupabaseStorage(state.resume.dataUrl, 'resume', state.resume.name || 'resume.pdf');
+          if (!url) return { ok: false, error: 'Resume PDF migration upload failed.' };
+          state.resume = { ...state.resume, dataUrl: url };
+        }
+        return { ok: true };
+      }
+
+      function buildCloudPayload() {
+        // Never shove the bundled default workspace Base64 PNG into the JSONB row
+        const cloudGallery = Array.isArray(state.gallery)
+          ? state.gallery
+              .filter(g => g && !(isDefaultAssetDataUrl(g.src, g.id)))
+              .map(g => ({ ...g }))
+          : [];
+        return {
+          heroBio: state.heroBio,
+          aboutIntro: state.aboutIntro,
+          profilePhoto: state.profilePhoto,
+          profileEdit: state.profileEdit,
+          gallery: cloudGallery,
+          customProjects: state.customProjects,
+          journey: state.journey,
+          categories: state.categories,
+          articles: state.articles,
+          resume: state.resume,
+          skills: Array.isArray(state.skills) ? state.skills : SKILLS.map(x => ({ ...x })),
+          contactEmail: state.contactEmail || OWNER_EMAIL,
+          contactLocation: state.contactLocation || 'Mannarkkad, Palakkad, Kerala, India'
+        };
+      }
+
+      function applyCloudState(d, updatedAt) {
+        if (!d || typeof d !== 'object') return;
+        if (updatedAt && lastSyncedUpdatedAt && new Date(updatedAt) < new Date(lastSyncedUpdatedAt)) {
+          return; // Never let older cloud payload overwrite newer already-applied state
+        }
+        if (typeof d.heroBio === 'string' && d.heroBio) state.heroBio = d.heroBio;
+        if (typeof d.aboutIntro === 'string' && d.aboutIntro) state.aboutIntro = d.aboutIntro;
+        if (Object.prototype.hasOwnProperty.call(d, 'profilePhoto') && typeof d.profilePhoto === 'string') {
+          state.profilePhoto = d.profilePhoto;
+        }
+        if (d.profileEdit && typeof d.profileEdit === 'object') {
+          state.profileEdit = { ...defaultProfileEdit(), ...d.profileEdit };
+        }
+        if (Array.isArray(d.gallery)) {
+          // If cloud has gallery items, use cloud as authoritative source of truth
+          state.gallery = d.gallery.length ? d.gallery : [
+            { id: 'default-workspace', src: DEFAULT_GALLERY_ASSET, caption: 'Minimal workspace atmosphere — learning Linux, Python & modular systems.', zoom: 100, brightness: 100, contrast: 100 }
+          ];
+        }
+        if (Array.isArray(d.customProjects)) state.customProjects = d.customProjects;
+        if (Array.isArray(d.journey) && d.journey.length) state.journey = d.journey;
+        if (Array.isArray(d.categories) && d.categories.length) state.categories = d.categories;
+        if (Array.isArray(d.articles)) state.articles = d.articles;
+        if (Object.prototype.hasOwnProperty.call(d, 'resume')) {
+          state.resume = (d.resume && d.resume.dataUrl) ? d.resume : null;
+        }
+        if (Array.isArray(d.skills) && d.skills.length) {
+          state.skills = d.skills;
+        }
+        if (typeof d.contactEmail === 'string' && d.contactEmail) state.contactEmail = d.contactEmail;
+        if (typeof d.contactLocation === 'string' && d.contactLocation) state.contactLocation = d.contactLocation;
+        if (updatedAt) lastSyncedUpdatedAt = updatedAt;
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+        renderBio();
+        renderProfilePhotos();
+        syncProfileSlidersFromState();
+        renderGallery();
+        renderSkills();
+        if (typeof renderAdminSkillsList === 'function') renderAdminSkillsList();
+        renderProjectCards();
+        renderJourney();
+        renderBlogCategories();
+        renderBlog();
+        renderResumeUI();
+        if (typeof renderContactInfo === 'function') renderContactInfo();
+      }
+
+      function pushStateToSupabase(showMsg = false) {
+        // Queue saves strictly sequentially to prevent concurrent race conditions
+        const task = saveQueue.then(async () => {
+          if (!sbClient) {
+            setSupaStatus('OFFLINE', false);
+            const msg = 'Supabase client not initialized.';
+            recordSupaDiagnostic({ operation: 'pushStateToSupabase', statusLabel: 'SYNC FAILED', message: msg, isError: true });
+            return { ok: false, error: msg };
+          }
+          const session = await getValidAdminSession();
+          if (!session || !session.user) {
+            setSupaStatus('AUTH REQUIRED', false);
+            const msg = 'Admin login session expired or missing. Please sign in again.';
             recordSupaDiagnostic({
               operation: 'pushStateToSupabase',
-              statusLabel: label,
-              httpStatus,
-              code: error.code ?? null,
-              message: error.message ?? null,
-              details: error.details ?? null,
-              hint: error.hint ?? null,
-              extra: extraMeta,
-              isError: true
+              statusLabel: 'AUTH REQUIRED',
+              message: msg,
+              isWarning: true
             });
-            if (showMsg) showToast(`${label}: ${error.message || 'Check diagnostic panel'}`);
-          } else {
+            if (showMsg) showToast('Admin login required before syncing to cloud.');
+            syncAdminAuthUI(null);
+            return { ok: false, error: msg };
+          }
+          isSavingCount++;
+          try {
+            const mig = await migrateBase64FieldsForCloud();
+            if (!mig.ok) {
+              setSupaStatus('STORAGE UPLOAD ERROR', false);
+              if (showMsg) showToast(mig.error);
+              return { ok: false, error: mig.error };
+            }
+            const payload = buildCloudPayload();
+            const meta = inspectPayloadMeta(payload);
+            const extraMeta = `payloadSize: ~${meta.approxJsonKb} KB | base64Fields: ${meta.base64Count}` + (meta.base64Count ? ` (~${meta.base64Kb} KB: ${meta.base64Fields.join(', ')})` : '');
+            const nowIso = new Date().toISOString();
+            const resp = await sbClient
+              .from(SUPABASE_TABLE)
+              .upsert({ id: 'main', data: payload, updated_at: nowIso }, { onConflict: 'id' });
+            const error = resp && resp.error;
+            const httpStatus = resp ? resp.status : null;
+            if (error) {
+              const label = classifySupaError(error, httpStatus, 'pushStateToSupabase');
+              setSupaStatus(label, false);
+              recordSupaDiagnostic({
+                operation: 'pushStateToSupabase',
+                statusLabel: label,
+                httpStatus,
+                code: error.code ?? null,
+                message: error.message ?? null,
+                details: error.details ?? null,
+                hint: error.hint ?? null,
+                extra: extraMeta,
+                isError: true
+              });
+              if (showMsg) showToast(`${label}: ${error.message || 'Check diagnostic panel'}`);
+              return { ok: false, error: error.message || label };
+            }
+            lastSyncedUpdatedAt = nowIso;
             setSupaStatus('SYNC SUCCESS', true);
             recordSupaDiagnostic({
               operation: 'pushStateToSupabase',
@@ -2203,34 +2324,42 @@
               isError: false
             });
             if (showMsg) showToast('Synced live to Supabase!');
+            return { ok: true };
+          } catch (err) {
+            const msg = err && err.message ? err.message : String(err);
+            setSupaStatus('SYNC FAILED', false);
+            recordSupaDiagnostic({
+              operation: 'pushStateToSupabase',
+              statusLabel: 'SYNC FAILED',
+              httpStatus: err && err.status ? err.status : null,
+              code: err && err.code ? err.code : null,
+              message: msg,
+              isError: true
+            });
+            if (showMsg) showToast(`Sync failed: ${msg}`);
+            return { ok: false, error: msg };
+          } finally {
+            isSavingCount = Math.max(0, isSavingCount - 1);
           }
-        } catch (err) {
-          setSupaStatus('SYNC FAILED', false);
-          recordSupaDiagnostic({
-            operation: 'pushStateToSupabase',
-            statusLabel: 'SYNC FAILED',
-            httpStatus: err && err.status ? err.status : null,
-            code: err && err.code ? err.code : null,
-            message: err && err.message ? err.message : String(err),
-            isError: true
-          });
-          if (showMsg) showToast('Sync failed — see Admin diagnostic panel.');
-        }
+        });
+        saveQueue = task.catch(() => ({ ok: false, error: 'Queue error' }));
+        return task;
       }
 
       async function pullStateFromSupabase(showMsg = false) {
         if (!sbClient) {
           setSupaStatus('OFFLINE', false);
           recordSupaDiagnostic({ operation: 'pullStateFromSupabase', statusLabel: 'SYNC FAILED', message: 'Supabase client not initialized.', isError: true });
-          return;
+          return { ok: false };
         }
+        if (isSavingCount > 0 && !showMsg) return { ok: false, skipped: true };
         try {
           const resp = await sbClient
             .from(SUPABASE_TABLE)
-            .select('data')
+            .select('data, updated_at')
             .eq('id', 'main')
             .maybeSingle();
-          const data = resp && resp.data;
+          const row = resp && resp.data;
           const error = resp && resp.error;
           const httpStatus = resp ? resp.status : null;
           if (error) {
@@ -2247,55 +2376,76 @@
               isError: true
             });
             if (showMsg) showToast(`${label}: ${error.message || 'Check diagnostic panel'}`);
-            return;
+            return { ok: false, error: error.message || label };
           }
           setSupaStatus('CONNECTED · LIVE', true);
-          if (showMsg) {
-            recordSupaDiagnostic({
-              operation: 'pullStateFromSupabase',
-              statusLabel: 'SYNC SUCCESS',
-              httpStatus,
-              message: data && data.data ? 'Cloud state loaded.' : 'Connected; cloud row is empty.',
-              isError: false
-            });
-          }
-          if (data && data.data && typeof data.data === 'object') {
-            const d = data.data;
-            if (typeof d.heroBio === 'string' && d.heroBio) state.heroBio = d.heroBio;
-            if (typeof d.aboutIntro === 'string' && d.aboutIntro) state.aboutIntro = d.aboutIntro;
-            if (typeof d.profilePhoto === 'string') state.profilePhoto = d.profilePhoto;
-            if (d.profileEdit && typeof d.profileEdit === 'object') state.profileEdit = { ...defaultProfileEdit(), ...d.profileEdit };
-            if (Array.isArray(d.gallery)) state.gallery = d.gallery;
-            if (Array.isArray(d.customProjects)) state.customProjects = d.customProjects;
-            if (Array.isArray(d.journey) && d.journey.length) state.journey = d.journey;
-            if (Array.isArray(d.categories) && d.categories.length) state.categories = d.categories;
-            if (Array.isArray(d.articles)) state.articles = d.articles;
-            if (d.resume && d.resume.dataUrl) state.resume = d.resume;
-            try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
-            renderBio();
-            renderProfilePhotos();
-            syncProfileSlidersFromState();
-            renderGallery();
-            renderProjectCards();
-            renderJourney();
-            renderBlogCategories();
-            renderBlog();
-            renderResumeUI();
-            if (showMsg) showToast('Loaded latest live data from Supabase!');
+          if (row && row.data && typeof row.data === 'object') {
+            applyCloudState(row.data, row.updated_at || null);
+            if (showMsg) {
+              recordSupaDiagnostic({
+                operation: 'pullStateFromSupabase',
+                statusLabel: 'SYNC SUCCESS',
+                httpStatus,
+                message: 'Latest cloud state loaded.',
+                isError: false
+              });
+              showToast('Loaded latest live data from Supabase!');
+            }
+            return { ok: true };
           } else if (showMsg) {
             showToast('Connected! Cloud is empty — click Sync All to Cloud.');
           }
+          return { ok: true, empty: true };
         } catch (err) {
           setSupaStatus('SYNC FAILED', false);
+          const msg = err && err.message ? err.message : String(err);
           recordSupaDiagnostic({
             operation: 'pullStateFromSupabase',
             statusLabel: 'SYNC FAILED',
             httpStatus: err && err.status ? err.status : null,
             code: err && err.code ? err.code : null,
-            message: err && err.message ? err.message : String(err),
+            message: msg,
             isError: true
           });
+          return { ok: false, error: msg };
         }
+      }
+
+      function initRealtimeSync() {
+        if (!sbClient || typeof sbClient.channel !== 'function') return;
+        try {
+          if (realtimeChannel) {
+            sbClient.removeChannel(realtimeChannel);
+          }
+          realtimeChannel = sbClient
+            .channel('portfolio-state-live')
+            .on(
+              'postgres_changes',
+              { event: '*', schema: 'public', table: SUPABASE_TABLE, filter: 'id=eq.main' },
+              payload => {
+                if (isSavingCount > 0) return;
+                const next = payload && payload.new;
+                if (next && next.data && typeof next.data === 'object') {
+                  applyCloudState(next.data, next.updated_at || null);
+                  setSupaStatus('LIVE · SYNCED', true);
+                }
+              }
+            )
+            .subscribe();
+        } catch (err) {
+          console.warn('[Supabase Realtime] Fallback to refresh/reconnect sync:', err);
+        }
+        // Reconnect / visibility fallback so other phones stay fresh even if Realtime drops
+        const refreshOnReturn = () => {
+          if (document.visibilityState === 'visible' && isSavingCount === 0) {
+            pullStateFromSupabase(false);
+          }
+        };
+        document.addEventListener('visibilitychange', refreshOnReturn);
+        window.addEventListener('online', () => pullStateFromSupabase(false));
+        window.addEventListener('focus', () => {
+          if (isSavingCount === 0) pullStateFromSupabase(false);
+        });
       }
 
       async function uploadToSupabaseStorage(dataUrl, folder, fileName) {
@@ -2365,22 +2515,19 @@
         }
       }
 
-      function saveState() {
+      async function saveState(successToastMsg = '') {
         try {
           localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
         } catch (err) {
-          showToast('Local cache full; syncing to cloud...');
+          console.warn('localStorage cache skipped:', err);
         }
-        if (currentAdminSession && currentAdminSession.user) {
-          pushStateToSupabase(false);
-        } else {
-          recordSupaDiagnostic({
-            operation: 'saveState',
-            statusLabel: 'AUTH REQUIRED',
-            message: 'Skipped automatic cloud sync: Admin login required.',
-            isWarning: true
-          });
+        const res = await pushStateToSupabase(false);
+        if (res && res.ok) {
+          if (successToastMsg) showToast(successToastMsg);
+          return res;
         }
+        showToast(`Save failed: ${(res && res.error) ? res.error : 'Database error'}`);
+        return res || { ok: false, error: 'Database error' };
       }
 
       let state = loadState();
@@ -2846,10 +2993,11 @@
         item.zoom = Number(document.getElementById('editGalZoom').value);
         item.brightness = Number(document.getElementById('editGalBright').value);
         item.contrast = Number(document.getElementById('editGalContrast').value);
-        saveState();
-        renderGallery();
-        document.getElementById('galleryEditorBox').classList.add('hidden');
-        showToast('Gallery image updated live!');
+        const res = await saveState('Gallery image updated live!');
+        if (res && res.ok) {
+          renderGallery();
+          document.getElementById('galleryEditorBox').classList.add('hidden');
+        }
       });
 
       document.getElementById('closeGalleryEditorBtn')?.addEventListener('click', () => {
@@ -3304,24 +3452,35 @@
         try { pendingArticleCover = await optimizeImageFile(f); document.getElementById('bCoverLabel').textContent = `Cover ready: ${f.name}`; } catch (err) { showToast('Could not load cover.'); }
       });
 
-      function saveArticle(status) {
+      async function saveArticle(status) {
         const title = document.getElementById('bTitleInput').value.trim();
         const category = document.getElementById('bCatInput').value || state.categories[0] || 'General';
         const date = document.getElementById('bDateInput').value || new Date().toISOString().slice(0, 10);
         const excerpt = document.getElementById('bExcerptInput').value.trim();
         const content = document.getElementById('bContentInput').value.trim();
         if (!title || !excerpt || !content) { showToast('Fill title, excerpt, and content.'); return; }
+        let finalCoverUrl = pendingArticleCover;
+        if (finalCoverUrl && finalCoverUrl.startsWith('data:')) {
+          showToast('Uploading blog cover to Supabase Storage...');
+          const uploadedUrl = await uploadToSupabaseStorage(finalCoverUrl, 'blog', `cover-${Date.now()}.jpg`);
+          if (!uploadedUrl) return;
+          finalCoverUrl = uploadedUrl;
+          pendingArticleCover = uploadedUrl;
+        }
         if (editingArticleId) {
           const art = state.articles.find(a => a.id === editingArticleId);
-          if (art) Object.assign(art, { title, category, date, excerpt, content, status, cover: pendingArticleCover });
-          showToast(status === 'published' ? 'Article updated & published!' : 'Draft updated!');
+          if (art) Object.assign(art, { title, category, date, excerpt, content, status, cover: finalCoverUrl });
         } else {
-          state.articles.unshift({ id: `art-${Date.now()}`, title, category, date, excerpt, content, status, cover: pendingArticleCover });
-          showToast(status === 'published' ? 'Article published!' : 'Draft saved!');
+          state.articles.unshift({ id: `art-${Date.now()}`, title, category, date, excerpt, content, status, cover: finalCoverUrl });
         }
-        saveState();
-        resetBlogForm();
-        renderBlog();
+        const okMsg = editingArticleId
+          ? (status === 'published' ? 'Article updated & published!' : 'Draft updated!')
+          : (status === 'published' ? 'Article published!' : 'Draft saved!');
+        const res = await saveState(okMsg);
+        if (res && res.ok) {
+          resetBlogForm();
+          renderBlog();
+        }
       }
 
       document.getElementById('bSaveDraftBtn')?.addEventListener('click', () => saveArticle('draft'));
@@ -3413,20 +3572,18 @@
             sizeKb: Math.max(1, Math.round(file.size / 1024)),
             dataUrl: uploadedUrl
           };
-          saveState();
-          renderResumeUI();
-          showToast('Resume PDF uploaded & synced live!');
+          const res = await saveState('Resume PDF uploaded & synced live!');
+          if (res && res.ok) renderResumeUI();
         };
         reader.onerror = () => showToast('Could not read PDF file.');
         reader.readAsDataURL(file);
         e.target.value = '';
       });
 
-      document.getElementById('adminDeleteResumeBtn')?.addEventListener('click', () => {
+      document.getElementById('adminDeleteResumeBtn')?.addEventListener('click', async () => {
         state.resume = null;
-        saveState();
-        renderResumeUI();
-        showToast('Resume removed. Public buttons hidden.');
+        const res = await saveState('Resume removed. Public buttons hidden.');
+        if (res && res.ok) renderResumeUI();
       });
 
       // ---------- Contact Form ----------
@@ -3451,14 +3608,14 @@
         if (Object.keys(errors).length) { showToast('Please fix the highlighted fields.'); return; }
 
         lastFormattedMessage = `From: ${name} <${email}>\nSubject: ${subject}\n\n${message}`;
-        const mailtoUrl = `mailto:${OWNER_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(`Hi Razeen,\n\n${message}\n\nBest regards,\n${name} (${email})`)}`;
+        const mailtoUrl = `mailto:${state.contactEmail || OWNER_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(`Hi Razeen,\n\n${message}\n\nBest regards,\n${name} (${email})`)}`;
         document.getElementById('mailtoFallbackLink').href = mailtoUrl;
         document.getElementById('formSuccessBox').classList.remove('hidden');
         try { const a = document.createElement('a'); a.href = mailtoUrl; a.click(); } catch (err) {}
         showToast('Email draft ready.');
       });
 
-      document.getElementById('copyEmailBtn')?.addEventListener('click', () => copyText(OWNER_EMAIL, 'Email copied!'));
+      document.getElementById('copyEmailBtn')?.addEventListener('click', () => copyText(state.contactEmail || OWNER_EMAIL, 'Email copied!'));
       document.getElementById('copyMessageBtn')?.addEventListener('click', () => copyText(lastFormattedMessage, 'Message copied!'));
 
       // ---------- Lightbox ----------
@@ -3623,9 +3780,8 @@
           pendingProfileDataUrl = '';
         }
         state.profileEdit = getSliderProfileEdit();
-        saveState();
-        renderProfilePhotos();
-        showToast('Profile photo & edits saved live!');
+        const res = await saveState('Profile photo & edits saved live!');
+        if (res && res.ok) renderProfilePhotos();
       });
 
       document.getElementById('resetProfileEditBtn')?.addEventListener('click', () => {
@@ -3634,12 +3790,11 @@
         renderProfilePhotos();
       });
 
-      document.getElementById('removeProfilePhotoBtn')?.addEventListener('click', () => {
+      document.getElementById('removeProfilePhotoBtn')?.addEventListener('click', async () => {
         state.profilePhoto = '';
         pendingProfileDataUrl = '';
-        saveState();
-        renderProfilePhotos();
-        showToast('Profile photo removed.');
+        const res = await saveState('Profile photo removed.');
+        if (res && res.ok) renderProfilePhotos();
       });
 
       document.getElementById('galleryUploadInput')?.addEventListener('change', async e => {
@@ -3703,14 +3858,14 @@
         pubBtn.classList.add('hidden');
         document.getElementById('galleryUploadInput').value = '';
         document.getElementById('galleryCaptionInput').value = '';
-        saveState();
-        renderGallery();
-        showToast(toUpload.length < totalPending
+        const msg = toUpload.length < totalPending
           ? `Uploaded ${uploadedItems.length} image(s) (max ${MAX_GALLERY_IMAGES} reached).`
-          : `${uploadedItems.length} image(s) uploaded live to gallery!`);
+          : `${uploadedItems.length} image(s) uploaded live to gallery!`;
+        const res = await saveState(msg);
+        if (res && res.ok) renderGallery();
       });
 
-      document.getElementById('addProjectForm')?.addEventListener('submit', e => {
+      document.getElementById('addProjectForm')?.addEventListener('submit', async e => {
         e.preventDefault();
         const title = document.getElementById('projTitleInput').value.trim();
         const status = document.getElementById('projStatusInput').value.trim();
@@ -3719,14 +3874,16 @@
         const url = document.getElementById('projUrlInput').value.trim();
         if (!title || !description) return;
         state.customProjects.push({ id: `proj-${Date.now()}`, title, subtitle: 'Added via Admin Dashboard', status, description, tags: tagsRaw ? tagsRaw.split(',').map(t => t.trim()).filter(Boolean) : ['Project'], url, urlLabel: url ? 'Open Link' : '', custom: true });
-        saveState(); renderProjectCards(); e.target.reset(); showToast('Project added!');
+        const res = await saveState('Project added & synced live!');
+        if (res && res.ok) { renderProjectCards(); e.target.reset(); }
       });
 
-      document.getElementById('editBioForm')?.addEventListener('submit', e => {
+      document.getElementById('editBioForm')?.addEventListener('submit', async e => {
         e.preventDefault();
         state.heroBio = document.getElementById('editHeroBio').value.trim() || DEFAULT_HERO_BIO;
         state.aboutIntro = document.getElementById('editAboutIntro').value.trim() || DEFAULT_ABOUT_INTRO;
-        saveState(); renderBio(); showToast('Bio content updated!');
+        const res = await saveState('Bio content updated live!');
+        if (res && res.ok) renderBio();
       });
 
       // Password option removed as requested
@@ -3892,9 +4049,10 @@
             document.getElementById('skColorInput').value = sk.statusColor || 'sky';
             document.getElementById('skDescInput').value = sk.description;
           });
-          row.querySelector('[data-sk-del]').addEventListener('click', () => {
+          row.querySelector('[data-sk-del]').addEventListener('click', async () => {
             state.skills = getEditableSkills().filter(x => x.id !== sk.id);
-            saveState(); renderSkills(); renderAdminSkillsList(); showToast('Skill deleted.');
+            const res = await saveState('Skill deleted & synced live!');
+            if (res && res.ok) { renderSkills(); renderAdminSkillsList(); }
           });
           box.appendChild(row);
         });
@@ -3906,7 +4064,7 @@
         document.getElementById('skCancelEditBtn').classList.add('hidden');
         document.getElementById('skillAdminForm')?.reset();
       });
-      document.getElementById('skillAdminForm')?.addEventListener('submit', e => {
+      document.getElementById('skillAdminForm')?.addEventListener('submit', async e => {
         e.preventDefault();
         const list = getEditableSkills();
         const payload = {
@@ -3917,19 +4075,22 @@
           description: document.getElementById('skDescInput').value.trim(),
           icon: document.getElementById('skCatInput').value === 'communication' ? 'message-square-text' : 'terminal'
         };
+        const msg = editingSkillId ? 'Skill updated & synced live!' : 'Skill added & synced live!';
         if (editingSkillId) {
           const item = list.find(x => x.id === editingSkillId);
           if (item) Object.assign(item, payload);
-          showToast('Skill updated!');
         } else {
           list.push({ id: `sk-${Date.now()}`, ...payload });
-          showToast('Skill added!');
         }
-        editingSkillId = null;
-        document.getElementById('skCancelEditBtn').classList.add('hidden');
-        document.getElementById('skSubmitBtn').textContent = 'Add Skill';
-        e.target.reset();
-        saveState(); renderSkills(); renderAdminSkillsList();
+        const res = await saveState(msg);
+        if (res && res.ok) {
+          editingSkillId = null;
+          document.getElementById('skCancelEditBtn').classList.add('hidden');
+          document.getElementById('skSubmitBtn').textContent = 'Add Skill';
+          e.target.reset();
+          renderSkills();
+          renderAdminSkillsList();
+        }
       });
       function renderContactInfo() {
         const emailEl = document.getElementById('contactEmailDisplay');
@@ -3943,11 +4104,12 @@
         if (inEmail) inEmail.value = curEmail;
         if (inLoc) inLoc.value = curLoc;
       }
-      document.getElementById('contactAdminForm')?.addEventListener('submit', e => {
+      document.getElementById('contactAdminForm')?.addEventListener('submit', async e => {
         e.preventDefault();
         state.contactEmail = document.getElementById('editContactEmail').value.trim() || OWNER_EMAIL;
         state.contactLocation = document.getElementById('editContactLocation').value.trim();
-        saveState(); renderContactInfo(); showToast('Contact details updated!');
+        const res = await saveState('Contact details updated & synced live!');
+        if (res && res.ok) renderContactInfo();
       });
 
       // Enforce max 10 images on gallery upload
@@ -3972,6 +4134,7 @@
         renderAdminSkillsList();
         renderContactInfo();
         pullStateFromSupabase(false);
+        initRealtimeSync();
         bindTiltEffects();
         bindSpotlightCards();
         initParallax();
