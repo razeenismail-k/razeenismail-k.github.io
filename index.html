@@ -2265,7 +2265,7 @@
             if (typeof d.aboutIntro === 'string' && d.aboutIntro) state.aboutIntro = d.aboutIntro;
             if (typeof d.profilePhoto === 'string') state.profilePhoto = d.profilePhoto;
             if (d.profileEdit && typeof d.profileEdit === 'object') state.profileEdit = { ...defaultProfileEdit(), ...d.profileEdit };
-            if (Array.isArray(d.gallery) && d.gallery.length) state.gallery = d.gallery;
+            if (Array.isArray(d.gallery)) state.gallery = d.gallery;
             if (Array.isArray(d.customProjects)) state.customProjects = d.customProjects;
             if (Array.isArray(d.journey) && d.journey.length) state.journey = d.journey;
             if (Array.isArray(d.categories) && d.categories.length) state.categories = d.categories;
@@ -2299,7 +2299,9 @@
       }
 
       async function uploadToSupabaseStorage(dataUrl, folder, fileName) {
-        if (!sbClient || !dataUrl || !dataUrl.startsWith('data:')) return dataUrl;
+        if (!dataUrl) return null;
+        if (!dataUrl.startsWith('data:')) return dataUrl;
+        if (!sbClient) { showToast('Supabase is not initialized. Upload aborted.'); return null; }
         const session = await getValidAdminSession();
         if (!session || !session.user) {
           recordSupaDiagnostic({
@@ -2328,10 +2330,11 @@
               message: error.message ?? null,
               details: error.details ?? null,
               hint: error.hint ?? null,
-              extra: `folder: ${folder} | size: ~${sizeKb} KB | fallback: returning Base64 data URL (existing behavior preserved)`,
+              extra: `folder: ${folder} | size: ~${sizeKb} KB | aborted (no Base64 fallback)`,
               isError: true
             });
-            return dataUrl;
+            showToast(`Image upload failed: ${error.message || 'Storage error'}`);
+            return null;
           }
           const { data } = sbClient.storage.from(SUPABASE_BUCKET).getPublicUrl(path);
           if (data && data.publicUrl) {
@@ -2341,11 +2344,12 @@
           recordSupaDiagnostic({
             operation: 'uploadToSupabaseStorage',
             statusLabel: 'STORAGE UPLOAD ERROR',
-            message: 'Upload returned no publicUrl; falling back to Base64 data URL.',
-            extra: `folder: ${folder} | size: ~${sizeKb} KB`,
-            isWarning: true
+            message: 'Upload returned no publicUrl.',
+            extra: `folder: ${folder} | size: ~${sizeKb} KB | aborted (no Base64 fallback)`,
+            isError: true
           });
-          return dataUrl;
+          showToast('Image upload failed: no public URL returned.');
+          return null;
         } catch (err) {
           recordSupaDiagnostic({
             operation: 'uploadToSupabaseStorage',
@@ -2353,10 +2357,11 @@
             httpStatus: err && (err.statusCode ?? err.status) ? (err.statusCode ?? err.status) : null,
             code: err && err.code ? err.code : null,
             message: err && err.message ? err.message : String(err),
-            extra: `folder: ${folder} | size: ~${sizeKb} KB | fallback: returning Base64 data URL`,
+            extra: `folder: ${folder} | size: ~${sizeKb} KB | aborted (no Base64 fallback)`,
             isError: true
           });
-          return dataUrl;
+          showToast(`Image upload failed: ${err && err.message ? err.message : 'Network error'}`);
+          return null;
         }
       }
 
@@ -2827,10 +2832,16 @@
         } catch (err) { showToast('Could not read file.'); }
       });
 
-      document.getElementById('saveGalEditBtn')?.addEventListener('click', () => {
+      document.getElementById('saveGalEditBtn')?.addEventListener('click', async () => {
         const item = state.gallery.find(g => g.id === editingGalleryId);
         if (!item) return;
-        if (editingGalleryReplacedSrc) item.src = editingGalleryReplacedSrc;
+        if (editingGalleryReplacedSrc) {
+          showToast('Uploading replacement image to Supabase Storage...');
+          const uploadedUrl = await uploadToSupabaseStorage(editingGalleryReplacedSrc, 'gallery', `replace-${item.id}.jpg`);
+          if (!uploadedUrl) return;
+          item.src = uploadedUrl;
+          editingGalleryReplacedSrc = '';
+        }
         item.caption = document.getElementById('editGalCaption').value.trim();
         item.zoom = Number(document.getElementById('editGalZoom').value);
         item.brightness = Number(document.getElementById('editGalBright').value);
@@ -2838,7 +2849,7 @@
         saveState();
         renderGallery();
         document.getElementById('galleryEditorBox').classList.add('hidden');
-        showToast('Gallery image updated!');
+        showToast('Gallery image updated live!');
       });
 
       document.getElementById('closeGalleryEditorBtn')?.addEventListener('click', () => {
@@ -3653,18 +3664,50 @@
         }
       });
 
-      document.getElementById('publishGalleryBtn')?.addEventListener('click', () => {
+      document.getElementById('publishGalleryBtn')?.addEventListener('click', async () => {
+        const MAX_GALLERY_IMAGES = 10;
+        if (!pendingGalleryUploads.length) return;
+        const remaining = MAX_GALLERY_IMAGES - state.gallery.length;
+        if (remaining <= 0) {
+          showToast(`Maximum ${MAX_GALLERY_IMAGES} gallery images allowed. Delete one first.`);
+          return;
+        }
+        const totalPending = pendingGalleryUploads.length;
+        const toUpload = pendingGalleryUploads.slice(0, remaining);
         const cap = document.getElementById('galleryCaptionInput').value.trim();
-        pendingGalleryUploads.forEach((item, i) => {
-          state.gallery.unshift({ id: `img-${Date.now()}-${i}`, src: item.dataUrl, caption: cap || item.name.replace(/\.[^.]+$/, ''), zoom: 100, brightness: 100, contrast: 100 });
-        });
+        const pubBtn = document.getElementById('publishGalleryBtn');
+        pubBtn.disabled = true;
+        showToast(`Uploading ${toUpload.length} image(s) to Supabase Storage...`);
+        const uploadedItems = [];
+        for (let i = 0; i < toUpload.length; i++) {
+          const item = toUpload[i];
+          const uploadedUrl = await uploadToSupabaseStorage(item.dataUrl, 'gallery', item.name || `gallery-${i}.jpg`);
+          if (!uploadedUrl) {
+            pubBtn.disabled = false;
+            return;
+          }
+          uploadedItems.push({
+            id: `img-${Date.now()}-${i}`,
+            src: uploadedUrl,
+            caption: cap || item.name.replace(/\.[^.]+$/, ''),
+            zoom: 100,
+            brightness: 100,
+            contrast: 100
+          });
+        }
+        pubBtn.disabled = false;
+        state.gallery = [...uploadedItems.reverse(), ...state.gallery].slice(0, MAX_GALLERY_IMAGES);
         pendingGalleryUploads = [];
         document.getElementById('galleryPendingList').classList.add('hidden');
         document.getElementById('galleryPendingList').innerHTML = '';
-        document.getElementById('publishGalleryBtn').classList.add('hidden');
+        pubBtn.classList.add('hidden');
         document.getElementById('galleryUploadInput').value = '';
         document.getElementById('galleryCaptionInput').value = '';
-        saveState(); renderGallery(); showToast('Images added to gallery!');
+        saveState();
+        renderGallery();
+        showToast(toUpload.length < totalPending
+          ? `Uploaded ${uploadedItems.length} image(s) (max ${MAX_GALLERY_IMAGES} reached).`
+          : `${uploadedItems.length} image(s) uploaded live to gallery!`);
       });
 
       document.getElementById('addProjectForm')?.addEventListener('submit', e => {
