@@ -1843,7 +1843,7 @@
                 <p class="text-xs font-mono text-sky-400 uppercase tracking-wider">Supabase Live Cloud Sync</p>
                 <span id="supaStatusBadge" class="px-2.5 py-1 rounded-full text-[10px] font-mono bg-slate-800 text-slate-300 border border-slate-700">CHECKING...</span>
               </div>
-              <p id="supaStatusText" class="text-xs text-slate-400 leading-relaxed">Every save in this dashboard syncs automatically to Supabase so all visitors worldwide see your latest updates immediately.</p>
+              <p id="supaStatusText" class="text-xs text-slate-400 leading-relaxed">Supabase stores the shared portfolio data. The status badge reports the actual cloud-save and Realtime subscription state. LocalStorage is retained only as a browser cache.</p>
               <div class="flex flex-wrap gap-2 pt-2">
                 <button type="button" id="supaPushBtn" class="px-4 py-2 rounded-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-semibold">Sync All to Cloud</button>
                 <button type="button" id="supaPullBtn" class="px-4 py-2 rounded-full bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-medium">Reload from Cloud</button>
@@ -2145,6 +2145,7 @@
       let isSavingCount = 0;
       let lastSyncedUpdatedAt = null;
       let realtimeChannel = null;
+      let realtimeConnectionStatus = 'NOT_CONNECTED';
 
       function isDefaultAssetDataUrl(val, id) {
         return typeof val === 'string' && val.startsWith('data:') && id === 'default-workspace';
@@ -2229,13 +2230,14 @@
           ];
         }
         if (Array.isArray(d.customProjects)) state.customProjects = d.customProjects;
-        if (Array.isArray(d.journey) && d.journey.length) state.journey = d.journey;
-        if (Array.isArray(d.categories) && d.categories.length) state.categories = d.categories;
+        // Cloud is authoritative: an empty array is a valid saved value (for example, after deleting all items).
+        if (Array.isArray(d.journey)) state.journey = d.journey;
+        if (Array.isArray(d.categories)) state.categories = d.categories;
         if (Array.isArray(d.articles)) state.articles = d.articles;
         if (Object.prototype.hasOwnProperty.call(d, 'resume')) {
           state.resume = (d.resume && d.resume.dataUrl) ? d.resume : null;
         }
-        if (Array.isArray(d.skills) && d.skills.length) {
+        if (Array.isArray(d.skills)) {
           state.skills = d.skills;
         }
         if (typeof d.contactEmail === 'string' && d.contactEmail) state.contactEmail = d.contactEmail;
@@ -2314,7 +2316,10 @@
               return { ok: false, error: error.message || label };
             }
             lastSyncedUpdatedAt = nowIso;
-            setSupaStatus('SYNC SUCCESS', true);
+            setSupaStatus(
+              realtimeConnectionStatus === 'SUBSCRIBED' ? 'REALTIME LIVE · SAVE OK' : 'CLOUD SAVE OK',
+              true
+            );
             recordSupaDiagnostic({
               operation: 'pushStateToSupabase',
               statusLabel: 'SYNC SUCCESS',
@@ -2378,7 +2383,10 @@
             if (showMsg) showToast(`${label}: ${error.message || 'Check diagnostic panel'}`);
             return { ok: false, error: error.message || label };
           }
-          setSupaStatus('CONNECTED · LIVE', true);
+          setSupaStatus(
+            realtimeConnectionStatus === 'SUBSCRIBED' ? 'REALTIME LIVE' : 'CLOUD READ OK',
+            true
+          );
           if (row && row.data && typeof row.data === 'object') {
             applyCloudState(row.data, row.updated_at || null);
             if (showMsg) {
@@ -2431,8 +2439,44 @@
                 }
               }
             )
-            .subscribe();
+            .subscribe((status, error) => {
+              realtimeConnectionStatus = status || 'UNKNOWN';
+
+              if (status === 'SUBSCRIBED') {
+                setSupaStatus('REALTIME LIVE', true);
+                recordSupaDiagnostic({
+                  operation: 'initRealtimeSync',
+                  statusLabel: 'REALTIME SUBSCRIBED',
+                  message: 'Supabase Realtime subscription is active for public.' + SUPABASE_TABLE + ' (id=main).',
+                  isError: false
+                });
+                return;
+              }
+
+              if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+                const message = (error && error.message) ? error.message : `Realtime channel status: ${status}`;
+                setSupaStatus(`REALTIME ${status.replaceAll('_', ' ')}`, false);
+                recordSupaDiagnostic({
+                  operation: 'initRealtimeSync',
+                  statusLabel: 'REALTIME CONNECTION FAILED',
+                  message,
+                  code: error && error.code ? error.code : null,
+                  isError: true
+                });
+                console.warn('[Supabase Realtime]', status, error || '');
+                return;
+              }
+            });
         } catch (err) {
+          realtimeConnectionStatus = 'CHANNEL_ERROR';
+          setSupaStatus('REALTIME INIT FAILED', false);
+          const message = err && err.message ? err.message : String(err);
+          recordSupaDiagnostic({
+            operation: 'initRealtimeSync',
+            statusLabel: 'REALTIME INIT FAILED',
+            message,
+            isError: true
+          });
           console.warn('[Supabase Realtime] Fallback to refresh/reconnect sync:', err);
         }
         // Reconnect / visibility fallback so other phones stay fresh even if Realtime drops
@@ -4133,8 +4177,8 @@
         renderResumeUI();
         renderAdminSkillsList();
         renderContactInfo();
-        pullStateFromSupabase(false);
         initRealtimeSync();
+        pullStateFromSupabase(false);
         bindTiltEffects();
         bindSpotlightCards();
         initParallax();
